@@ -26,8 +26,8 @@ function getTypingRef() {
     return db.ref(`${CURRENT_LEAGUE}/chat_typing`);
 }
 
-let teams = {}, fixtures = [], knockoutMatches = [], tournamentPhase = 'league';
-let currentSelectedRound = 1, isAdmin = false, tournamentPassword = "";
+let teams = {}, knockoutMatches = [], tournamentPhase = 'league';
+let currentSelectedRound = 1, isAdmin = false, adminHash = "";
 let tickerInterval = null, currentTickerFactIndex = 0, tickerFacts = [];
 let pendingFixtureId = null, pendingHomeScore = null, pendingAwayScore = null;
 let currentPenaltyTeam = null, pendingAssignFixtureId = null, pendingAssignSide = null, currentViewerFixtureId = null;
@@ -112,6 +112,8 @@ function openTieEditor(stageId, tieIndex) {
             </div>
         `;
     });
+    html += `<label class="text-xs font-semibold text-gray-500">Penalty winner (only if level)</label>
+        <select id="tie-penalty" class="w-full border rounded-lg p-2 text-sm"><option value="">—</option>${[tie.home, tie.away].map(n => `<option ${tie.penaltyWinner === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     body.innerHTML = html;
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -124,143 +126,11 @@ function closeTieEditor() {
     currentEditingStage = null;
 }
 
-function saveTieScores() {
-    if (!currentEditingTie) {
-        showToast("No tie being edited.");
-        return;
-    }
 
-    const { stageId, tieIndex } = currentEditingTie;
-    const stage = tournament.knockoutStages[stageId];
-    if (!stage) {
-        showToast("Stage not found.");
-        return;
-    }
-    const tie = stage.ties[tieIndex];
-    if (!tie) {
-        showToast("Tie not found.");
-        return;
-    }
-
-    // --- 1. Read scores from inputs ---
-    let allLegsPlayed = true;
-    tie.legs.forEach((leg, idx) => {
-        const homeInput = document.getElementById(`tie-home-${idx}`);
-        const awayInput = document.getElementById(`tie-away-${idx}`);
-        if (!homeInput || !awayInput) return;
-
-        const homeVal = homeInput.value.trim();
-        const awayVal = awayInput.value.trim();
-
-        if (homeVal === '' || awayVal === '') {
-            leg.played = false;
-            leg.homeScore = null;
-            leg.awayScore = null;
-            leg.report = null;
-            leg.events = [];
-            allLegsPlayed = false;
-        } else {
-            const h = parseInt(homeVal, 10);
-            const a = parseInt(awayVal, 10);
-            if (isNaN(h) || isNaN(a) || h < 0 || a < 0) {
-                alert(`Invalid score for Leg ${idx + 1}. Please enter numbers ≥ 0.`);
-                return;
-            }
-            leg.homeScore = h;
-            leg.awayScore = a;
-            leg.played = true;
-            leg.report = `${leg.home} ${h}-${a} ${leg.away}`;
-            leg.events = [];
-        }
-    });
-
-    // --- 2. Determine winner if all legs are played ---
-    const isSingleLegStage = (stageId === 'FINAL' || stageId === 'THIRD_PLACE');
-
-    if (allLegsPlayed) {
-        if (isSingleLegStage) {
-            // Single-leg: winner is the higher score
-            const leg = tie.legs[0];
-            if (leg && leg.played) {
-                if (leg.homeScore > leg.awayScore) {
-                    tie.winner = tie.home;
-                    tie.status = 'COMPLETED';
-                } else if (leg.awayScore > leg.homeScore) {
-                    tie.winner = tie.away;
-                    tie.status = 'COMPLETED';
-                } else {
-                    tie.winner = null;
-                    tie.status = 'COMPLETED';
-                    showToast(`⚠️ ${getStageLabel(stageId)} is tied – resolve manually.`);
-                }
-            }
-        } else {
-            // Two-leg: use aggregate
-            const agg = calculateAggregate(tie);
-            if (agg) {
-                if (agg.home > agg.away) {
-                    tie.winner = tie.home;
-                    tie.status = 'COMPLETED';
-                } else if (agg.away > agg.home) {
-                    tie.winner = tie.away;
-                    tie.status = 'COMPLETED';
-                } else {
-                    tie.winner = null;
-                    tie.status = 'COMPLETED';
-                    showToast(`⚠️ Aggregate tie in ${getStageLabel(stageId)}: ${tie.home} vs ${tie.away} – resolve manually.`);
-                }
-            }
-        }
-    } else {
-        tie.winner = null;
-        tie.status = 'PENDING';
-    }
-
-    // --- 3. Update stage status ---
-    const allTiesHaveWinner = stage.ties.every(t => t.winner);
-    if (allTiesHaveWinner) {
-        stage.status = 'COMPLETED';
-
-        // ===== FINAL COMPLETED → Set champion & trigger celebration =====
-        if (stageId === 'FINAL') {
-            const finalTie = stage.ties[0];
-            if (finalTie && finalTie.winner) {
-                tournament.champion = finalTie.winner;
-                tournament.championDate = Date.now();
-                saveToStorage();
-                renderKnockoutBracket();
-                updateTournamentStatusBar();
-                showToast(`🏆 ${tournament.champion} is the CHAMPION!`);
-                if (typeof confetti === 'function') {
-                    confetti({ particleCount: 300, spread: 100, origin: { y: 0.6 } });
-                }
-                // Auto-open celebration after a short pause
-                setTimeout(() => {
-                    if (typeof openCelebrationModal === 'function') {
-                        openCelebrationModal();
-                    }
-                }, 1200);
-            }
-        } else {
-            showToast(`✅ All ties in ${getStageLabel(stageId)} are complete!`);
-        }
-    } else {
-        if (stage.status !== 'COMPLETED' && stage.status !== 'ADVANCED') {
-            stage.status = 'IN_PROGRESS';
-        }
-    }
-
-    // --- 4. Save, re-render, close ---
-    saveToStorage();
-    renderKnockoutBracket();
-    updateTournamentStatusBar();
-    closeTieEditor();
-    showToast(`Scores saved for ${tie.home} vs ${tie.away}`);
-}
 
 // ==================== TOURNAMENT DATA STRUCTURE ====================
 const TOURNAMENT_CONFIG = {
-    qualificationRounds: 4,       // ← was 2
+    qualificationRounds: 2,
     qualifiers: 16,
     knockoutStages: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'],
     legs: { ROUND_OF_16: 2, QUARTER_FINAL: 2, SEMI_FINAL: 2, FINAL: 1 }
@@ -310,75 +180,12 @@ function applyBulkImport() {
     showToast(`✅ Imported ${filled} name(s)`);
 }
 // ==================== ROLE SELECTION ====================
-function selectRole(role) {
-    userRole = role;
-    sessionStorage.setItem('tournamentRole', role);
-    document.getElementById('role-selector').style.display = 'none';
-    
-    if (role === 'admin') {
-        const entered = prompt("Enter admin master password:");
-        if (entered === null) { location.reload(); return; }
-        getTournamentRef().child('password').once('value', (snapshot) => {
-            const storedPass = snapshot.val();
-            const validPassword = storedPass ? entered === storedPass : entered === "090541";
-            if (validPassword) {
-                isAdmin = true;
-                showToast("Admin access granted");
-                checkAndLoadTournament();
-            } else {
-                alert("Wrong password. Reload to try again.");
-                location.reload();
-            }
-        });
-    } else {
-        isAdmin = false;
-        checkAndLoadTournament();
-    }
-}
 
-function checkAndLoadTournament() {
-    const setupSection = document.getElementById('setup-section');
-    if (setupSection) setupSection.classList.add('hidden');
 
-    getTournamentRef().once('value', (snapshot) => {
-        const data = snapshot.val();
-        // Check for existing tournament data (players or qualificationPlayoffs)
-        if (data && (data.players || data.qualificationPlayoffs)) {
-            loadTournamentData(data);
-            if (userRole === 'viewer') {
-                document.getElementById('admin-toggle-container')?.classList.add('hidden');
-                document.getElementById('admin-reset-container')?.classList.add('hidden');
-                document.getElementById('floating-admin-menu')?.classList.add('hidden');
-                document.getElementById('command-center')?.classList.add('hidden');
-            } else if (userRole === 'admin') {
-                document.getElementById('admin-toggle-container')?.classList.remove('hidden');
-                document.getElementById('admin-reset-container')?.classList.remove('hidden');
-                document.getElementById('command-center')?.classList.remove('hidden');
-                document.getElementById('floating-admin-menu')?.classList.remove('hidden');
-            }
-        } else {
-            // No tournament data
-            if (userRole === 'viewer') {
-                document.getElementById('dashboard-section')?.classList.add('hidden');
-                document.getElementById('setup-section')?.classList.add('hidden');
-                const roleSelector = document.getElementById('role-selector');
-                if (roleSelector) {
-                    roleSelector.innerHTML = `<div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-center"><div class="mb-4"><div class="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3"><span class="text-3xl">🏆</span></div><h2 class="text-2xl font-bold text-gray-800">No Tournament Yet</h2><p class="text-gray-500 text-sm mt-1">An admin hasn't started the tournament.</p></div><button onclick="selectRole('admin')" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition">🔑 Switch to Admin to Create</button></div>`;
-                    roleSelector.style.display = 'flex';
-                }
-            } else if (userRole === 'admin') {
-                document.getElementById('setup-section')?.classList.remove('hidden');
-                document.getElementById('dashboard-section')?.classList.add('hidden');
-                document.getElementById('admin-toggle-container')?.classList.add('hidden');
-                document.getElementById('floating-admin-menu')?.classList.add('hidden');
-                showToast("Setup mode – create tournament");
-            }
-        }
-    }).catch(error => { console.error(error); showToast("Error loading data"); });
-}
+
 
 function loadTournamentData(data) {
-    tournamentPassword = data.password || "090541";
+    adminHash = data.adminHash || adminHash;
     teams = data.players || {};
 
     // Format
@@ -419,16 +226,6 @@ function loadTournamentData(data) {
     tournament.celebration = data.celebration || { intro: '', remarks: {}, trophyImage: null };
     tournament.aliases = data.aliases || {};
 
-// Repair IDs only if duplicates actually exist (avoids infinite write loop)
-if (hasDuplicateFixtureIds()) {
-    _fixIdCounter = Date.now();
-    tournament.qualificationPlayoffs.forEach(p => p.fixtures.forEach(f => f.id = ++_fixIdCounter));
-    for (const s in tournament.knockoutStages) {
-        tournament.knockoutStages[s].ties.forEach(t => t.legs.forEach(l => l.id = ++_fixIdCounter));
-    }
-    saveToStorage();
-}
-
     // Recalculate standings & render everything
     updateQualificationStandings();
     renderQualificationTable();
@@ -436,7 +233,6 @@ if (hasDuplicateFixtureIds()) {
     renderPlayoffFixtures();
     renderKnockoutBracket();
     updateTournamentStatusBar();
-    generateTickerFacts();
 
     const setup = document.getElementById('setup-section');
     if (setup) setup.classList.add('hidden');
@@ -446,12 +242,6 @@ if (hasDuplicateFixtureIds()) {
     // Show format chip on status bar
     updateFormatChip();
 
-    initBackToTop();
-    initChatListener();
-    if (userRole === 'admin') updateAdminUIElements();
-
-    // Show archive dropdown if archived seasons exist
-    if (typeof loadArchiveList === 'function') loadArchiveList();
 }
 
 // Small helper to show the current format on the status bar
@@ -480,7 +270,7 @@ function showToast(msg) {
 function saveToStorage() {
     if (!isAdmin) return;
     const data = {
-        password: tournamentPassword,
+        adminHash,
         players: teams,
         qualificationPlayoffs: tournament.qualificationPlayoffs,
         knockoutStages: tournament.knockoutStages,
@@ -626,6 +416,7 @@ function getPlayerGroup(playerName) {
 // ==================== QUALIFICATION PLAYOFFS ====================
 function generateQualificationPlayoff(roundIndex) {
     if (!isAdmin) return;
+    if (roundIndex > TOURNAMENT_CONFIG.qualificationRounds) { showToast('Only two playoffs'); return; }
     const playerNames = Object.keys(teams).filter(name => !teams[name].relegated);
     if (playerNames.length % 2 !== 0) {
         showToast("Odd number of players – add a BYE or remove one.");
@@ -693,7 +484,7 @@ function updateQualificationStandings() {
     const totalPlayed = tournament.qualificationPlayoffs.reduce((sum, p) => sum + p.fixtures.filter(f => f.played).length, 0);
     const totalFixtures = tournament.qualificationPlayoffs.reduce((sum, p) => sum + p.fixtures.length, 0);
 
-    if (totalPlayed === totalFixtures && totalFixtures > 0) {
+    if (qualificationComplete()) {
     if (tournament.format === 'groups') {
         sorted.forEach(p => { p.qualified = false; });
         const groupNames = ['A', 'B', 'C', 'D'];
@@ -714,7 +505,6 @@ function updateQualificationStandings() {
         });
     }
 }
-    saveToStorage();
 }
 
 function renderQualificationTable() {
@@ -777,7 +567,7 @@ function renderQualificationTable() {
     if (statusSpan) {
         const totalPlayed = tournament.qualificationPlayoffs.reduce((sum, p) => sum + p.fixtures.filter(f => f.played).length, 0);
         const totalFixtures = tournament.qualificationPlayoffs.reduce((sum, p) => sum + p.fixtures.length, 0);
-        const completed = totalPlayed === totalFixtures && totalFixtures > 0;
+        const completed = qualificationComplete();
         if (completed) {
             statusSpan.innerText = `✅ ${TOURNAMENT_CONFIG.qualifiers} qualified • ${Object.keys(teams).length - TOURNAMENT_CONFIG.qualifiers} eliminated`;
             statusSpan.className = 'text-xs font-medium text-emerald-600';
@@ -937,8 +727,8 @@ function renderFixtureCard(f) {
     }
 
     if (isAdmin) {
-        const homeDisplay = `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" onclick="editFixtureTeamName(${f.id}, 'home')">${f.home}</span>`;
-        const awayDisplay = `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" onclick="editFixtureTeamName(${f.id}, 'away')">${f.away}</span>`;
+        const homeDisplay = `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" >${f.home}</span>`;
+        const awayDisplay = `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" >${f.away}</span>`;
         return `<div class="bg-gray-50/60 p-3 rounded-xl border border-gray-100 shadow-sm w-full fixture-card" data-fixture-id="${f.id}">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex-1 flex items-center justify-center gap-2 text-center">${homeDisplay}</div>
@@ -1167,6 +957,8 @@ function confirmCommand(command) {
 
 function executeParsedCommand(parsed, originalCommand) {
     if (parsed.intent === 'QUALIFY') {
+    updateQualificationStandings();
+    if (!qualificationComplete()) { showToast('Finish all qualification matches first'); return; }
     if (tournament.format === 'groups') {
         updateQualificationStandings();
         updateGroupQualifiers();
@@ -1604,6 +1396,7 @@ function simulateTournament() {
         showToast("Admin only.");
         return;
     }
+    if (!confirm("Simulate fills unplayed matches with fake scores and redraws knockouts. Continue?")) return;
     const playerNames = Object.keys(teams).filter(name => !teams[name].relegated);
     if (playerNames.length === 0) {
         showToast("No players. Launch tournament first.");
@@ -1791,502 +1584,29 @@ function simulateTournament() {
     }
 }
 
-function autoReleaseCurrentRound() {
-    if (!isAdmin) return;
-    
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    let highestCompletedRound = 0;
-    
-    for (let round = 1; round <= totalRounds; round++) {
-        const roundFixtures = fixtures.filter(f => f.round === round);
-        const allResolved = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        if (allResolved) {
-            highestCompletedRound = round;
-        } else {
-            break;
-        }
-    }
-    
-    const nextRound = highestCompletedRound + 1;
-    
-    if (nextRound <= totalRounds && !releasedGameweeks[nextRound]) {
-        releasedGameweeks[nextRound] = true;
-        saveToStorage();
-        showToast(`📢 Gameweek ${nextRound} automatically released!`);
-        renderGameweekTabs();
-    }
-}
 
-function releaseNextRound() {
-    if (!isAdmin) return;
-    
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    let nextUnreleasedRound = null;
-    
-    for (let round = 1; round <= totalRounds; round++) {
-        if (!releasedGameweeks[round]) {
-            nextUnreleasedRound = round;
-            break;
-        }
-    }
-    
-    if (nextUnreleasedRound) {
-        releasedGameweeks[nextUnreleasedRound] = true;
-        saveToStorage();
-        showToast(`📢 Gameweek ${nextUnreleasedRound} released!`);
-        renderGameweekTabs();
-        
-        currentSelectedRound = nextUnreleasedRound;
-        renderFixtures();
-    } else {
-        showToast("All gameweeks are already released!");
-    }
-}
 
-function lockGameweek(roundNumber) {
-    if (!isAdmin) return;
-    releasedGameweeks[roundNumber] = false;
-    saveToStorage();
-    showToast(`🔒 Gameweek ${roundNumber} locked!`);
-    renderGameweekTabs();
-    renderFixtures();
-}
 
-function isGameweekReleased(roundNumber) {
-    if (isAdmin) return true;
-    return releasedGameweeks[roundNumber] === true;
-}
+
+
+
+
 // ==================== FIXTURE GENERATION ====================
-function generateStrictRoundRobin(
-    teamNames,
-    shuffleSecondHalf = true,
-    shuffleFirstHalf = true   // new parameter
-) {
-    let teams = [...teamNames];
-    const n = teams.length;
-    const isOdd = n % 2 !== 0;
-    if (isOdd) teams.push("BYE");
 
-    // Shuffle team list to randomize the anchor
-    if (shuffleFirstHalf) {
-        for (let i = teams.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [teams[i], teams[j]] = [teams[j], teams[i]];
-        }
-    }
-
-    const m = teams.length;
-    const half = m / 2;
-    const rounds = [];
-
-    for (let round = 0; round < m - 1; round++) {
-        const roundFixtures = [];
-        for (let i = 0; i < half; i++) {
-            const home = teams[i];
-            const away = teams[m - 1 - i];
-            if (home !== "BYE" && away !== "BYE") {
-                if (round % 2 === 0) {
-                    roundFixtures.push({ home, away });
-                } else {
-                    roundFixtures.push({ home: away, away: home });
-                }
-            }
-        }
-
-        // Shuffle the order of fixtures inside this round
-        if (shuffleFirstHalf) {
-            for (let i = roundFixtures.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [roundFixtures[i], roundFixtures[j]] = [roundFixtures[j], roundFixtures[i]];
-            }
-        }
-
-        rounds.push(roundFixtures);
-
-        // Rotate (keep first fixed, shift others)
-        const last = teams.pop();
-        teams.splice(1, 0, last);
-    }
-
-    const firstHalf = rounds.slice();
-    const secondHalf = firstHalf.map(roundFixtures =>
-        roundFixtures.map(f => ({ home: f.away, away: f.home }))
-    );
-
-    if (shuffleSecondHalf) {
-        for (let i = secondHalf.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [secondHalf[i], secondHalf[j]] = [secondHalf[j], secondHalf[i]];
-        }
-    }
-
-    return [...firstHalf, ...secondHalf];
-}
 
 // ==================== DIRECT FIXTURE EDITOR ====================
-function openDirectFixtureEditor() {
-    if (!isAdmin) return;
-    
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const matchesPerRound = fixtures.filter(f => f.round === 1).length;
-    const allTeams = Object.values(teams).filter(t => !t.relegated).map(t => t.name).sort();
-    
-    let modalHtml = `
-        <div id="direct-editor-modal" class="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-                <div class="p-5 border-b border-gray-200 sticky top-0 bg-white flex justify-between items-center">
-                    <h3 class="font-bold text-lg">✏️ Direct Fixture Editor</h3>
-                    <button onclick="closeDirectEditor()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
-                </div>
-                <div class="p-5 space-y-4">
-                    <div class="grid grid-cols-3 gap-4">
-                        <div>
-                            <label class="text-xs font-semibold text-gray-500 uppercase">Select Round</label>
-                            <select id="editor-round-select" class="w-full mt-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 text-sm">
-    `;
-    
-    for (let r = 1; r <= halfRounds; r++) {
-        const roundFixtures = fixtures.filter(f => f.round === r);
-        const isCompleted = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        modalHtml += `<option value="${r}" ${isCompleted ? 'disabled' : ''}>Round ${r} ${isCompleted ? '(Completed - Locked)' : ''}</option>`;
-    }
-    
-    modalHtml += `
-                            </select>
-                        </div>
-                        <div class="flex items-end">
-                            <button onclick="loadRoundForDirectEdit()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-xl text-sm font-semibold transition">Load Round</button>
-                        </div>
-                        <div class="flex items-end">
-                            <button onclick="validateCurrentRound()" class="w-full bg-green-600 hover:bg-green-500 text-white py-2 rounded-xl text-sm font-semibold transition">✅ Validate Round</button>
-                        </div>
-                    </div>
-                    
-                    <div id="direct-editor-container" class="space-y-3 mt-4">
-                        <p class="text-center text-gray-400 py-8">Select a round and click "Load Round"</p>
-                    </div>
-                    
-                    <div class="flex justify-end gap-3 pt-4 border-t">
-                        <button onclick="closeDirectEditor()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-100">Cancel</button>
-                        <button id="save-direct-changes-btn" onclick="saveDirectEdits()" class="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 hidden">Save Changes</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-    
-    const existingModal = document.getElementById('direct-editor-modal');
-    if (existingModal) existingModal.remove();
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    document.getElementById('direct-editor-modal').classList.remove('hidden');
-    document.getElementById('direct-editor-modal').classList.add('flex');
-}
 
-function closeDirectEditor() {
-    const modal = document.getElementById('direct-editor-modal');
-    if (modal) modal.remove();
-}
 
-function loadRoundForDirectEdit() {
-    const roundNumber = parseInt(document.getElementById('editor-round-select').value);
-    const roundFixtures = fixtures.filter(f => f.round === roundNumber && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
-    const allTeams = Object.values(teams).filter(t => !t.relegated).map(t => t.name).sort();
-    const container = document.getElementById('direct-editor-container');
-    
-    if (!roundFixtures.length) {
-        container.innerHTML = '<p class="text-center text-red-500 py-8">No fixtures found for this round</p>';
-        return;
-    }
-    
-    let html = `
-        <div class="bg-amber-50 p-3 rounded-lg mb-3">
-            <p class="text-xs text-amber-700">⚠️ Edit fixtures below. Click "Validate Round" to check for errors, then "Save Changes".</p>
-        </div>
-        <div class="space-y-3">
-    `;
-    
-    roundFixtures.forEach((fixture, idx) => {
-        // Create dropdown options for home team
-        let homeOptions = `<option value="${fixture.home}" selected>${fixture.home}</option>`;
-        let awayOptions = `<option value="${fixture.away}" selected>${fixture.away}</option>`;
-        
-        for (const team of allTeams) {
-            if (team !== fixture.home) homeOptions += `<option value="${team}">${team}</option>`;
-            if (team !== fixture.away) awayOptions += `<option value="${team}">${team}</option>`;
-        }
-        
-        html += `
-            <div class="bg-gray-50 p-4 rounded-xl border border-gray-200" data-fixture-id="${fixture.id}">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="text-xs text-gray-500">Home Team</label>
-                        <select class="direct-home-select w-full mt-1 bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm">
-                            ${homeOptions}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs text-gray-500">Away Team</label>
-                        <select class="direct-away-select w-full mt-1 bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm">
-                            ${awayOptions}
-                        </select>
-                    </div>
-                </div>
-                <div class="text-xs text-gray-400 mt-2 text-center">
-                    Original: ${fixture.home} vs ${fixture.away}
-                </div>
-            </div>
-        `;
-    });
-    
-    html += `</div>`;
-    container.innerHTML = html;
-    document.getElementById('save-direct-changes-btn').classList.remove('hidden');
-}
 
-function validateCurrentRound() {
-    const roundNumber = parseInt(document.getElementById('editor-round-select').value);
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const roundFixtures = fixtures.filter(f => f.round === roundNumber);
-    
-    const homeSelects = document.querySelectorAll('.direct-home-select');
-    const awaySelects = document.querySelectorAll('.direct-away-select');
-    
-    const newMatchups = [];
-    const errors = [];
-    
-    // Collect new matchups
-    for (let i = 0; i < homeSelects.length; i++) {
-        const home = homeSelects[i].value;
-        const away = awaySelects[i].value;
-        
-        if (home === away) {
-            errors.push(`❌ Match ${i + 1}: ${home} cannot play against itself!`);
-        }
-        
-        newMatchups.push({ home, away });
-    }
-    
-    // Check for duplicates within the same round
-    for (let i = 0; i < newMatchups.length; i++) {
-        for (let j = i + 1; j < newMatchups.length; j++) {
-            if ((newMatchups[i].home === newMatchups[j].home && newMatchups[i].away === newMatchups[j].away) ||
-                (newMatchups[i].home === newMatchups[j].away && newMatchups[i].away === newMatchups[j].home)) {
-                errors.push(`❌ Duplicate matchup: ${newMatchups[i].home} vs ${newMatchups[i].away} appears twice in this round!`);
-            }
-        }
-    }
-    
-    // Check teams don't appear twice in the same round
-    const teamsInRound = [];
-    for (const match of newMatchups) {
-        if (teamsInRound.includes(match.home)) errors.push(`❌ ${match.home} appears twice in this round!`);
-        if (teamsInRound.includes(match.away)) errors.push(`❌ ${match.away} appears twice in this round!`);
-        teamsInRound.push(match.home, match.away);
-    }
-    
-    // Check against protected rounds (if this is first half)
-    if (roundNumber <= halfRounds) {
-        const protectedMatchups = new Set();
-        for (let round = 1; round < roundNumber; round++) {
-            const roundFixtures = fixtures.filter(f => f.round === round);
-            for (const f of roundFixtures) {
-                protectedMatchups.add(`${f.home}|${f.away}`);
-            }
-        }
-        
-        for (const match of newMatchups) {
-            const matchupKey = `${match.home}|${match.away}`;
-            if (protectedMatchups.has(matchupKey)) {
-                errors.push(`❌ Matchup ${match.home} vs ${match.away} already exists in an earlier round!`);
-            }
-        }
-    }
-    
-    if (errors.length > 0) {
-        alert(`⚠️ Validation Errors:\n\n${errors.join('\n')}`);
-    } else {
-        alert(`✅ Round ${roundNumber} is VALID! You can save these changes.`);
-    }
-}
 
-async function saveDirectEdits() {
-    const roundNumber = parseInt(document.getElementById('editor-round-select').value);
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const roundFixtures = fixtures.filter(f => f.round === roundNumber);
-    
-    const homeSelects = document.querySelectorAll('.direct-home-select');
-    const awaySelects = document.querySelectorAll('.direct-away-select');
-    
-    const changes = [];
-    
-    for (let i = 0; i < homeSelects.length && i < roundFixtures.length; i++) {
-        const newHome = homeSelects[i].value;
-        const newAway = awaySelects[i].value;
-        const fixture = roundFixtures[i];
-        
-        if (newHome !== fixture.home || newAway !== fixture.away) {
-            changes.push({ fixture, newHome, newAway });
-        }
-    }
-    
-    if (changes.length === 0) {
-        if (!confirm("No changes detected. Close editor?")) return;
-        closeDirectEditor();
-        return;
-    }
-    
-    let message = `Save ${changes.length} change(s) to Round ${roundNumber}?\n\n`;
-    for (const change of changes) {
-        message += `• ${change.fixture.home} vs ${change.fixture.away} → ${change.newHome} vs ${change.newAway}\n`;
-    }
-    
-    if (!confirm(message)) return;
-    
-    // Apply changes
-    for (const change of changes) {
-        change.fixture.home = change.newHome;
-        change.fixture.away = change.newAway;
-        change.fixture.homeScore = null;
-        change.fixture.awayScore = null;
-        change.fixture.played = false;
-        change.fixture.cancelled = false;
-        change.fixture.report = null;
-        change.fixture.events = [];
-    }
-    
-    // Regenerate second half to mirror first half
-    for (let round = 1; round <= halfRounds; round++) {
-        const secondHalfRound = round + halfRounds;
-        const firstHalfFixtures = fixtures.filter(f => f.round === round);
-        const secondHalfFixtures = fixtures.filter(f => f.round === secondHalfRound);
-        
-        for (let i = 0; i < firstHalfFixtures.length && i < secondHalfFixtures.length; i++) {
-            const first = firstHalfFixtures[i];
-            const second = secondHalfFixtures[i];
-            if (first && second) {
-                second.home = first.away;
-                second.away = first.home;
-                second.homeScore = null;
-                second.awayScore = null;
-                second.played = false;
-                second.cancelled = false;
-                second.report = null;
-                second.events = [];
-            }
-        }
-    }
-    
-    saveToStorage();
-    updateTableCalculations();
-    renderTable();
-    renderGameweekTabs();
-    renderFixtures();
-    generateTickerFacts();
-    
-    showToast(`✅ Round ${roundNumber} updated with ${changes.length} change(s)!`);
-    closeDirectEditor();
-    validateFixtureIntegrity();
-}
+
+
+
+
+
 
 // ==================== INTEGRITY VALIDATION ====================
-function validateFixtureIntegrity(silent = false) {
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    let issues = [];
 
-    // 1. No team plays twice in the same round
-    for (let round = 1; round <= totalRounds; round++) {
-        const roundFixtures = fixtures.filter(f => f.round === round);
-        const teamsInRound = [];
-        for (const f of roundFixtures) {
-            if (teamsInRound.includes(f.home)) issues.push(`Round ${round}: ${f.home} appears twice!`);
-            if (teamsInRound.includes(f.away)) issues.push(`Round ${round}: ${f.away} appears twice!`);
-            teamsInRound.push(f.home, f.away);
-        }
-    }
-
-    // 2. No team plays itself
-    for (const f of fixtures) {
-        if (f.home === f.away && f.home !== "BYE") {
-            issues.push(`Invalid fixture: ${f.home} vs ${f.away} (team cannot play itself)`);
-        }
-    }
-
-    // 3. First half: no duplicate matchups (home-away pair) within the first half
-    const firstHalfFixtures = fixtures.filter(f => f.round <= halfRounds);
-    const firstHalfSet = new Set();
-    for (const f of firstHalfFixtures) {
-        const key = `${f.home}|${f.away}`;
-        if (firstHalfSet.has(key)) {
-            issues.push(`Duplicate matchup in first half: ${f.home} vs ${f.away}`);
-        }
-        firstHalfSet.add(key);
-    }
-
-    // 4. Second half: no duplicate matchups within the second half
-    const secondHalfFixtures = fixtures.filter(f => f.round > halfRounds);
-    const secondHalfSet = new Set();
-    for (const f of secondHalfFixtures) {
-        const key = `${f.home}|${f.away}`;
-        if (secondHalfSet.has(key)) {
-            issues.push(`Duplicate matchup in second half: ${f.home} vs ${f.away}`);
-        }
-        secondHalfSet.add(key);
-    }
-
-    // 5. Every first-half matchup must have a reverse in the second half
-    //    and vice versa (i.e., the sets are mirrors)
-    const reverseSet = new Set();
-    for (const f of secondHalfFixtures) {
-        reverseSet.add(`${f.away}|${f.home}`);
-    }
-    for (const f of firstHalfFixtures) {
-        const key = `${f.home}|${f.away}`;
-        if (!reverseSet.has(key)) {
-            issues.push(`Missing reverse fixture for ${f.home} vs ${f.away} in second half`);
-        }
-    }
-    // Check that second half doesn't contain extra matchups
-    const firstHalfReverseSet = new Set();
-    for (const f of firstHalfFixtures) {
-        firstHalfReverseSet.add(`${f.away}|${f.home}`);
-    }
-    for (const f of secondHalfFixtures) {
-        const key = `${f.home}|${f.away}`;
-        if (!firstHalfReverseSet.has(key)) {
-            issues.push(`Extra fixture in second half: ${f.home} vs ${f.away} (no reverse in first half)`);
-        }
-    }
-
-    // 6. Home/away balance per team across the whole season
-    const homeCount = {};
-    const awayCount = {};
-    for (const f of fixtures) {
-        if (f.home !== "BYE") homeCount[f.home] = (homeCount[f.home] || 0) + 1;
-        if (f.away !== "BYE") awayCount[f.away] = (awayCount[f.away] || 0) + 1;
-    }
-    const allTeams = new Set([...Object.keys(homeCount), ...Object.keys(awayCount)]);
-    for (const team of allTeams) {
-        const h = homeCount[team] || 0;
-        const a = awayCount[team] || 0;
-        if (h !== a) {
-            issues.push(`${team} has ${h} home games and ${a} away games (should be equal)`);
-        }
-    }
-
-    if (issues.length > 0) {
-        console.warn("⚠️ Integrity issues found:", issues);
-        if (!silent) showToast(`⚠️ Found ${issues.length} integrity issues! Check console.`);
-    } else {
-        console.log("✅ All fixtures are valid!");
-        if (!silent) showToast("✅ Fixture integrity check passed!");
-    }
-
-    return issues;
-}
 
 // ==================== CHAT ====================
 function initChatListener() {
@@ -2416,7 +1736,7 @@ function showMentionSuggestions(query) {
     const filtered = Array.from(nicknames).filter(n => n && n.toLowerCase().includes(query.toLowerCase()));
     const dropdown = document.getElementById('mention-dropdown');
     if (filtered.length === 0) { dropdown.classList.add('hidden'); return; }
-    dropdown.innerHTML = filtered.map(n => `<div class="mention-item px-3 py-2 hover:bg-gray-100 cursor-pointer text-sm" data-name="${n}">@${n}</div>`).join('');
+    dropdown.innerHTML = filtered.map(n => `<div class="mention-item px-3 py-2 hover:bg-gray-100 cursor-pointer text-sm" data-name="${escapeHtml(n)}">@${escapeHtml(n)}</div>`).join('');
     dropdown.classList.remove('hidden');
     const input = document.getElementById('chat-input');
     const rect = input.getBoundingClientRect();
@@ -2514,29 +1834,7 @@ function deletePoll(pollId) {
 }
 
 // ==================== DATABASE SYNC ====================
-function initRealtimeDatabaseSync() {
-    getTournamentRef().on('value', (snapshot) => {
-        if (isLoadingLeague) return;
-        if (snapshot.exists() && userRole) {
-            isLoadingLeague = true;
-            loadTournamentData(snapshot.val());
-            isLoadingLeague = false;
-        } else if (!snapshot.exists() && userRole === 'admin') {
-            document.getElementById('setup-section')?.classList.remove('hidden');
-            document.getElementById('dashboard-section')?.classList.add('hidden');
-        } else if (!snapshot.exists() && userRole === 'viewer') {
-            document.getElementById('dashboard-section')?.classList.add('hidden');
-            document.getElementById('setup-section')?.classList.add('hidden');
-        }
-    });
-    getTournamentRef().child('fixtures').on('child_changed', (snapshot) => {
-        const updated = snapshot.val();
-        if (updated && updated.played === true && updated.homeScore !== null) {
-            showToast(`📢 Result: ${updated.home} ${updated.homeScore}-${updated.awayScore} ${updated.away}`);
-        }
-    });
-    if (userRole) initChatListener();
-}
+
 
 // ==================== BACK TO TOP ====================
 function initBackToTop() {
@@ -2547,100 +1845,27 @@ function initBackToTop() {
 }
 
 // ==================== TICKER ====================
-function updateTickerFacts() {
-    if (!tickerFacts.length) return;
-    const el = document.getElementById('news-ticker');
-    if (!el) return;
-    el.classList.add('slide-out');
-    setTimeout(() => {
-        currentTickerFactIndex = (currentTickerFactIndex + 1) % tickerFacts.length;
-        el.innerHTML = `<span class="inline-flex items-center gap-2"><span class="w-2 h-2 bg-white rounded-full animate-pulse"></span> ${tickerFacts[currentTickerFactIndex]}</span>`;
-        el.classList.remove('slide-out');
-        el.classList.add('slide-in');
-        setTimeout(() => el.classList.remove('slide-in'), 500);
-    }, 500);
-}
-function generateTickerFacts() {
-    const activeTeams = Object.values(teams).filter(t => !t.relegated);
-    const totalTeams = activeTeams.length;
-    const totalMatchesPlayed = fixtures.filter(f => f.played && !teams[f.home]?.relegated && !teams[f.away]?.relegated).length;
-    const totalMatches = fixtures.filter(f => !teams[f.home]?.relegated && !teams[f.away]?.relegated).length;
-    let leader = null, topScorer = null, biggestWin = null;
-    if (totalTeams) {
-        const sorted = activeTeams.sort((a, b) => b.pts - a.pts || b.gd - a.gd);
-        if (sorted.length) leader = sorted[0];
-        const sortedGF = activeTeams.sort((a, b) => b.gf - a.gf);
-        if (sortedGF.length) topScorer = sortedGF[0];
-    }
-    fixtures.forEach(f => { if (f.played && f.homeScore !== null && !teams[f.home]?.relegated && !teams[f.away]?.relegated) { const total = f.homeScore + f.awayScore; if (!biggestWin || total > biggestWin.total) biggestWin = { home: f.home, away: f.away, homeScore: f.homeScore, awayScore: f.awayScore, total }; } });
-    tickerFacts = [`Champions League`, `⚽ ${totalTeams} teams`, `📊 ${totalMatchesPlayed}/${totalMatches} played`, leader ? `👑 Leader: ${leader.name} (${leader.pts} pts)` : null, topScorer ? `🔥 Top scorer: ${topScorer.name} (${topScorer.gf} goals)` : null, biggestWin ? `🎯 Biggest win: ${biggestWin.home} ${biggestWin.homeScore}-${biggestWin.awayScore} ${biggestWin.away}` : null, `🔮 Predict matches & post banter!`].filter(f => f);
-    if (tickerFacts.length) {
-        const el = document.getElementById('news-ticker');
-        if (el) el.innerHTML = `<span class="inline-flex items-center gap-2"><span class="w-2 h-2 bg-white rounded-full animate-pulse"></span> ${tickerFacts[0]}</span>`;
-        currentTickerFactIndex = 0;
-        if (tickerInterval) clearInterval(tickerInterval);
-        tickerInterval = setInterval(updateTickerFacts, 6000);
-    }
-}
+
+
 
 // ==================== ADMIN MODE ====================
-function handleAdminToggleClick() { if (!isAdmin) { document.getElementById('admin-password-input').value = ""; document.getElementById('password-error').classList.add('hidden'); document.getElementById('password-modal').classList.remove('hidden'); } else deactivateAdminMode(); }
-function closePasswordModal() { document.getElementById('password-modal').classList.add('hidden'); }
-function verifyAdminPassword() { const val = document.getElementById('admin-password-input').value; if (val === tournamentPassword) { closePasswordModal(); activateAdminMode(); } else document.getElementById('password-error').classList.remove('hidden'); }
-function activateAdminMode() { isAdmin = true; updateAdminUIElements(); showToast("Admin mode ACTIVE"); }
-function deactivateAdminMode() { isAdmin = false; updateAdminUIElements(); showToast("Admin mode deactivated"); }
-function updateAdminUIElements() {
-    const btn = document.getElementById('admin-btn');
-    const dot = document.getElementById('admin-btn-dot');
-    const statusText = document.getElementById('admin-status-text');
-    const resetContainer = document.getElementById('admin-reset-container');
-    const thActions = document.getElementById('th-admin-actions');
-    const hint = document.getElementById('admin-table-hint');
-    const relegationZone = document.getElementById('relegation-zone');
-    const floatMenu = document.getElementById('floating-admin-menu');
 
-    if (isAdmin) {
-        if (btn) btn.classList.replace('bg-gray-300', 'bg-indigo-600');
-        if (dot) dot.classList.replace('translate-x-0', 'translate-x-5');
-        if (statusText) {
-            statusText.innerText = "⚡ ADMIN MODE";
-            statusText.classList.replace('text-gray-600', 'text-indigo-600');
-        }
-        if (resetContainer) resetContainer.classList.remove('hidden');
-        if (thActions) thActions.classList.remove('hidden');
-        if (hint) hint.classList.remove('hidden');
-        if (relegationZone) relegationZone.classList.remove('hidden');
-        if (floatMenu) floatMenu.classList.remove('hidden');
-        // Only call render functions if their containers exist
-        if (document.getElementById('league-table-body')) renderTable();
-        if (document.getElementById('gameweek-tabs')) renderGameweekTabs();
-        if (document.getElementById('fixtures-container')) renderFixtures();
-        if (document.getElementById('relegated-teams-list')) renderRelegatedTeams();
-    } else {
-        if (btn) btn.classList.replace('bg-indigo-600', 'bg-gray-300');
-        if (dot) dot.classList.replace('translate-x-5', 'translate-x-0');
-        if (statusText) {
-            statusText.innerText = "🔒 READ ONLY";
-            statusText.classList.replace('text-indigo-600', 'text-gray-600');
-        }
-        if (resetContainer) resetContainer.classList.add('hidden');
-        if (thActions) thActions.classList.add('hidden');
-        if (hint) hint.classList.add('hidden');
-        if (relegationZone) relegationZone.classList.add('hidden');
-        if (floatMenu) floatMenu.classList.add('hidden');
-    }
-}
+
+
+
+
+
 
 // ==================== PASSWORD CHANGE ====================
 function openChangePasswordModal() { if (!isAdmin) return; document.getElementById('new-password').value = ''; document.getElementById('confirm-password').value = ''; document.getElementById('password-match-error').classList.add('hidden'); document.getElementById('change-password-modal').classList.remove('hidden'); }
 function closeChangePasswordModal() { document.getElementById('change-password-modal').classList.add('hidden'); }
-function updateMasterPassword() { const newPass = document.getElementById('new-password').value.trim(), confirmPass = document.getElementById('confirm-password').value.trim(); if (!newPass) { showToast('Password cannot be empty'); return; } if (newPass !== confirmPass) { document.getElementById('password-match-error').classList.remove('hidden'); return; } tournamentPassword = newPass; saveToStorage(); showToast('Master password updated!'); closeChangePasswordModal(); }
+
 
 // ==================== PENALTY ====================
 function openPenaltyModal(teamName) { if (!isAdmin) return; currentPenaltyTeam = teamName; const team = teams[teamName]; document.getElementById('penalty-team-name').innerText = teamName; document.getElementById('current-penalty').innerText = team.deductedPoints || 0; document.getElementById('penalty-modal').classList.remove('hidden'); }
 function closePenaltyModal() { document.getElementById('penalty-modal').classList.add('hidden'); currentPenaltyTeam = null; }
-function adjustPenalty(delta) { if (!currentPenaltyTeam) return; const team = teams[currentPenaltyTeam]; let newVal = (team.deductedPoints || 0) + delta; if (newVal < 0) newVal = 0; team.deductedPoints = newVal; document.getElementById('current-penalty').innerText = newVal; saveToStorage(); renderTable(); showToast(`${currentPenaltyTeam} penalty now ${newVal} pts`); }
-function clearPenaltyPoints() { if (!currentPenaltyTeam) return; teams[currentPenaltyTeam].deductedPoints = 0; document.getElementById('current-penalty').innerText = "0"; saveToStorage(); renderTable(); showToast(`Penalty cleared for ${currentPenaltyTeam}`); closePenaltyModal(); }
+function adjustPenalty(delta) { if (!currentPenaltyTeam) return; const team = teams[currentPenaltyTeam]; let newVal = (team.deductedPoints || 0) + delta; if (newVal < 0) newVal = 0; team.deductedPoints = newVal; document.getElementById('current-penalty').innerText = newVal; saveToStorage(); refreshAll(); showToast(`${currentPenaltyTeam} penalty now ${newVal} pts`); }
+function clearPenaltyPoints() { if (!currentPenaltyTeam) return; teams[currentPenaltyTeam].deductedPoints = 0; document.getElementById('current-penalty').innerText = "0"; saveToStorage(); refreshAll(); showToast(`Penalty cleared for ${currentPenaltyTeam}`); closePenaltyModal(); }
 
 // ==================== TOURNAMENT SETUP ====================
 function generateTeamInputs() {
@@ -2654,19 +1879,17 @@ function generateTeamInputs() {
 }
 function initializeTournament() {
     const count = parseInt(document.getElementById('team-count').value);
-    const pass = document.getElementById('tournament-password').value.trim();
-    if (pass) tournamentPassword = pass;
-
     // Read chosen format
     const formatEl = document.querySelector('input[name="tournament-format"]:checked');
     const format = formatEl ? formatEl.value : 'playoffs';
 
     let list = [];
     for (let i = 1; i <= count; i++) {
-        let name = document.getElementById(`team-input-${i}`).value.trim();
+        let name = cleanName(document.getElementById(`team-input-${i}`).value);
         if (name === "") name = `Team ${i}`;
         list.push({ name });
     }
+    if (list.length !== 20 || new Set(list.map(x => x.name)).size !== 20) { alert('Enter 20 different player names'); return; }
     if (list.length % 2 !== 0) list.push({ name: "BYE" });
 
     teams = {};
@@ -2725,7 +1948,6 @@ function initializeTournament() {
     renderKnockoutBracket();
     updateTournamentStatusBar();
     updateFormatChip();
-    generateTickerFacts();
 
     if (isAdmin) {
         document.getElementById('admin-toggle-container')?.classList.remove('hidden');
@@ -2757,7 +1979,7 @@ function confirmReplaceTeam() {
         return;
     }
 
-    const newName = document.getElementById('replace-new-team-name').value.trim();
+    const newName = cleanName(document.getElementById('replace-new-team-name').value);
     if (newName === "") {
         alert("Please enter a new team name");
         return;
@@ -2815,501 +2037,34 @@ function confirmReplaceTeam() {
     renderPlayoffFixtures();
     renderKnockoutBracket();
     updateTournamentStatusBar();
-    generateTickerFacts();
 
     showToast(`Team "${oldName}" replaced with "${newName}"`);
     closeReplaceTeamModal();
 }
 
 // ==================== FIXTURE MANAGEMENT ====================
-function swapFixture(fixtureId) {
-    if (!isAdmin) return;
-    const f = fixtures.find(f => f.id === fixtureId);
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    if (f.round > halfRounds) {
-        alert("You cannot swap a second‑half fixture directly – it mirrors the first half.");
-        return;
-    }
-    // Swap home/away
-    [f.home, f.away] = [f.away, f.home];
-    f.homeScore = null; f.awayScore = null; f.played = false; f.cancelled = false;
-    // Also update the mirrored fixture in the second half
-    const mirrorRound = f.round + halfRounds;
-    const mirror = fixtures.find(fi => fi.round === mirrorRound && fi.home === f.away && fi.away === f.home);
-    if (mirror) {
-        mirror.home = f.away;
-        mirror.away = f.home;
-        mirror.homeScore = null; mirror.awayScore = null; mirror.played = false; mirror.cancelled = false;
-    }
-    saveToStorage();
-    showToast(`Swapped ${f.home} vs ${f.away}`);
-    renderFixtures();
-    renderTable();
-    generateTickerFacts();
-}
-function editFixtureTeamName(fixtureId, side) {
-    if (!isAdmin) return;
-    const fixture = fixtures.find(f => f.id === fixtureId);
-    
-    // Calculate halves
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const isFirstHalf = fixture.round <= halfRounds;
-    
-    // Find the highest completed round
-    let highestCompletedRound = 0;
-    for (let round = 1; round <= (isFirstHalf ? halfRounds : totalRounds); round++) {
-        const roundFixtures = fixtures.filter(f => f.round === round);
-        const allResolved = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        if (allResolved) {
-            highestCompletedRound = round;
-        } else {
-            break;
-        }
-    }
-    
-    // Prevent editing completed rounds
-    if (fixture.round <= highestCompletedRound) {
-        alert(`⚠️ Cannot edit Round ${fixture.round} because it has already been completed!\n\nCompleted rounds cannot be modified.`);
-        return;
-    }
-    
-    if (!isFirstHalf) {
-        alert("⚠️ Please edit the FIRST HALF fixture instead.\n\nThe second half automatically mirrors the first half (home/away swapped).\n\nGo to Round " + (fixture.round - halfRounds) + " to make your change.");
-        return;
-    }
-    
-    const dropdown = document.getElementById('team-select-dropdown');
-    dropdown.innerHTML = '<option value="">— Cancel / No change —</option>';
-    const otherSide = side === 'home' ? fixture.away : fixture.home;
-    const teamNames = Object.values(teams).filter(t => !t.relegated).map(t => t.name).sort();
-    teamNames.forEach(name => {
-        if (name !== otherSide) {
-            const opt = document.createElement('option');
-            opt.value = name;
-            opt.textContent = name;
-            dropdown.appendChild(opt);
-        }
-    });
-    const byeOpt = document.createElement('option');
-    byeOpt.value = 'BYE_REMOVE';
-    byeOpt.textContent = '— Remove team (set to BYE) —';
-    dropdown.appendChild(byeOpt);
-    
-    pendingAssignFixtureId = fixtureId;
-    pendingAssignSide = side;
-    document.getElementById('team-select-modal').classList.remove('hidden');
-}
-function closeTeamSelectModal() { document.getElementById('team-select-modal').classList.add('hidden'); pendingAssignFixtureId = null; pendingAssignSide = null; }
-function confirmTeamSelection() {
-    if (pendingAssignFixtureId === null) return;
-    const selected = document.getElementById('team-select-dropdown').value;
-    if (selected === '') { closeTeamSelectModal(); return; }
-    const fixture = fixtures.find(f => f.id === pendingAssignFixtureId);
-    const side = pendingAssignSide;
-    
-    const oldHome = fixture.home;
-    const oldAway = fixture.away;
-    const currentRound = fixture.round;
-    
-    // Calculate halves
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const isFirstHalf = currentRound <= halfRounds;
-    
-    // Prevent editing second half fixtures
-    if (!isFirstHalf) {
-        alert("⚠️ Please edit the FIRST HALF fixture instead.\n\nThe second half automatically mirrors the first half (home/away swapped).\n\nGo to Round " + (currentRound - halfRounds) + " to make your change.");
-        closeTeamSelectModal();
-        return;
-    }
-    
-    if (selected === 'BYE_REMOVE') {
-        if (side === 'home') fixture.home = 'BYE'; else fixture.away = 'BYE';
-        fixture.homeScore = null; fixture.awayScore = null; fixture.played = false; fixture.comment = null; fixture.cancelled = false;
-        delete fixture.vacantHome; delete fixture.vacantAway;
-        saveToStorage(); 
-        showToast(`Removed team, set to BYE`);
-        
-        // Regenerate second half to mirror updated first half
-        regenerateSecondHalf();
-        
-        renderFixtures(); 
-        renderTable(); 
-        generateTickerFacts(); 
-        closeTeamSelectModal();
-        return;
-    }
-    
-    const newTeam = selected;
-    const oldTeam = side === 'home' ? fixture.home : fixture.away;
-    if (newTeam === oldTeam) { closeTeamSelectModal(); return; }
-    if (teams[newTeam]?.relegated) { showToast(`Cannot assign a relegated team.`); closeTeamSelectModal(); return; }
-    
-    // Apply the edit to current fixture first
-    if (side === 'home') { fixture.home = newTeam; delete fixture.vacantHome; }
-    else { fixture.away = newTeam; delete fixture.vacantAway; }
-    
-    // Ask admin to reshuffle the first half
-    if (confirm(`⚠️ You changed a fixture in Round ${currentRound}.\n\nDo you want to RESHUFFLE the ENTIRE FIRST HALF to create a valid schedule while keeping your change?\n\nThe second half will automatically mirror the new first half.\n\nClick OK to reshuffle, Cancel to keep as-is (may cause duplicates).`)) {
-        
-        showToast(`Reshuffling first half fixtures...`);
-        
-        // Get all active teams
-        const activeTeams = Object.values(teams).filter(t => !t.relegated).map(t => t.name);
-        
-        // Generate new first half fixtures
-        const newFirstHalfRounds = generateRandomRoundRobinFirstHalf(activeTeams);
-        
-        // Apply new fixtures to rounds 1 to halfRounds
-        for (let round = 1; round <= halfRounds; round++) {
-            const roundFixtures = fixtures.filter(f => f.round === round);
-            const newRoundFixtures = newFirstHalfRounds[round - 1] || [];
-            
-            for (let i = 0; i < roundFixtures.length && i < newRoundFixtures.length; i++) {
-                const f = roundFixtures[i];
-                const newF = newRoundFixtures[i];
-                if (newF) {
-                    f.home = newF.home;
-                    f.away = newF.away;
-                    // Reset results
-                    f.homeScore = null;
-                    f.awayScore = null;
-                    f.played = false;
-                    f.cancelled = false;
-                    f.report = null;
-                    f.events = [];
-                }
-            }
-        }
-        
-        // Re-apply the admin's edit (in case it got overwritten)
-        const editedFixture = fixtures.find(f => f.id === pendingAssignFixtureId);
-        if (editedFixture) {
-            if (side === 'home') editedFixture.home = newTeam;
-            else editedFixture.away = newTeam;
-        }
-        
-        // Regenerate second half as mirror of new first half
-        regenerateSecondHalf();
-        
-        saveToStorage();
-        updateTableCalculations();
-        renderTable();
-        renderGameweekTabs();
-        renderFixtures();
-        generateTickerFacts();
-        showToast(`✅ First half reshuffled! Second half mirrored automatically. All results reset.`);
-        
-    } else {
-        // Just save without reshuffle
-        fixture.homeScore = null;
-        fixture.awayScore = null;
-        fixture.played = false;
-        fixture.comment = null;
-        fixture.cancelled = false;
-        
-        // Still update second half to mirror (just in case)
-        regenerateSecondHalf();
-        
-        saveToStorage();
-        showToast(`Assigned ${newTeam} to ${side} side. Second half mirrored.`);
-        renderFixtures();
-        renderTable();
-        generateTickerFacts();
-    }
-    
-    closeTeamSelectModal();
-    validateFixtureIntegrity();
-}
 
-function generateRandomRoundRobinFirstHalf(teamNames) {
-    let n = teamNames.length;
-    if (n % 2 !== 0) { teamNames.push("BYE"); n++; }
-    let shuffled = [...teamNames];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    const numRounds = n - 1;
-    const halfSize = n / 2;
-    let firstHalfRounds = [];
-    for (let round = 0; round < numRounds; round++) {
-        const roundFixtures = [];
-        for (let i = 0; i < halfSize; i++) {
-            const home = shuffled[i];
-            const away = shuffled[n - 1 - i];
-            if (home !== "BYE" && away !== "BYE") {
-                if (Math.random() < 0.5) roundFixtures.push({ home, away });
-                else roundFixtures.push({ home: away, away: home });
-            }
-        }
-        firstHalfRounds.push(roundFixtures);
-        const last = shuffled.pop();
-        shuffled.splice(1, 0, last);
-    }
-    for (let i = firstHalfRounds.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [firstHalfRounds[i], firstHalfRounds[j]] = [firstHalfRounds[j], firstHalfRounds[i]];
-    }
-    return firstHalfRounds;
-}
+
+
+
+
+
 
 // Helper function to regenerate second half based on first half
-function regenerateSecondHalf() {
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-
-    // Get first‑half fixtures grouped by round
-    const firstHalfRounds = [];
-    for (let round = 1; round <= halfRounds; round++) {
-        const roundFixtures = fixtures.filter(f => f.round === round);
-        firstHalfRounds.push(roundFixtures);
-    }
-
-    // Generate mirrored second half
-    const secondHalfRounds = firstHalfRounds.map(roundFixtures =>
-        roundFixtures.map(f => ({ home: f.away, away: f.home }))
-    );
-
-    // Shuffle the order of second‑half rounds (Fisher‑Yates)
-    shuffleArray(secondHalfRounds);
-
-    // Assign new round numbers and update fixtures
-    const secondHalfStart = halfRounds + 1;
-    secondHalfRounds.forEach((roundFixtures, idx) => {
-        const newRound = secondHalfStart + idx;
-        roundFixtures.forEach((f, i) => {
-            // Find the existing fixture in the second half (by position)
-            const existing = fixtures.find(fi =>
-                fi.round === newRound &&
-                fi.home === f.home &&
-                fi.away === f.away
-            );
-            if (existing) {
-                // Preserve result/events if already played?
-                // In our usage, regenerateSecondHalf is called when we want to reset results,
-                // but we can decide to keep the old fixture data if it exists.
-                // For safety, we'll just overwrite teams and reset scores.
-                existing.home = f.home;
-                existing.away = f.away;
-                existing.homeScore = null;
-                existing.awayScore = null;
-                existing.played = false;
-                existing.cancelled = false;
-                existing.report = null;
-                existing.events = [];
-            } else {
-                // Shouldn't happen, but if missing, create a new fixture?
-                // Better to just log an error.
-                console.warn(`Missing second‑half fixture for round ${newRound}: ${f.home} vs ${f.away}`);
-            }
-        });
-    });
-} 
+ 
 
 // ==================== RENDER LEAGUE TABLE ====================
-function renderTable() {
-    const tbody = document.getElementById('league-table-body');
-    if (!tbody) return; // tournament view doesn't have this table
 
-    // --- original renderTable logic below (keep unchanged) ---
-    const activeTeams = Object.values(teams).filter(t => !t.relegated);
-    const sorted = activeTeams.sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf);
-    tbody.innerHTML = "";
-    sorted.forEach((team, idx) => {
-        const pos = idx + 1;
-        let recent = team.formHistory.slice(-5);
-        while (recent.length < 5) recent.unshift('-');
-        const formHtml = `<div class="flex gap-1 justify-center">${recent.map(r => r === 'W' ? '<span class="w-4 h-4 bg-emerald-100 text-emerald-700 rounded-full text-[8px] font-bold flex items-center justify-center">W</span>' : r === 'L' ? '<span class="w-4 h-4 bg-rose-100 text-rose-600 rounded-full text-[8px] font-bold flex items-center justify-center">L</span>' : r === 'D' ? '<span class="w-4 h-4 bg-amber-100 text-amber-700 rounded-full text-[8px] font-bold flex items-center justify-center">D</span>' : '<span class="w-4 h-4 bg-gray-100 text-gray-400 rounded-full text-[8px] flex items-center justify-center">-</span>').join('')}</div>`;
-        const penaltyBadge = team.deductedPoints > 0 ? `<span class="ml-1 text-[8px] bg-rose-50 text-rose-600 px-1 rounded-full">-${team.deductedPoints}</span>` : "";
-        const actionBtn = isAdmin ? `<td class="py-2 px-1 text-center">
-    <button onclick="event.stopPropagation(); openPenaltyModal('${team.name}')" class="text-[9px] bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded-full hover:bg-amber-100">⚖️</button>
-    <button onclick="event.stopPropagation(); openReplaceTeamModal('${team.name}')" class="text-[9px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-full hover:bg-blue-100">🔄 Replace</button>
-</td>` : "";
-        tbody.innerHTML += `<tr class="hover:bg-gray-50 transition ${pos === 1 ? 'champions-row' : (pos > sorted.length - 2 ? 'relegation-row' : '')}" onclick="showTeamDetails('${team.name}')"><td class="py-2 px-2 text-center font-bold text-xs ${pos === 1 ? 'text-indigo-600' : ''}">${pos}</td><td class="py-2 px-2"><span class="font-semibold text-xs">${team.name}</span>${penaltyBadge}</td><td class="py-2 px-1 text-center text-xs">${team.mp}</td><td class="py-2 px-1 text-center text-emerald-600 text-xs">${team.w}</td><td class="py-2 px-1 text-center text-xs">${team.d}</td><td class="py-2 px-1 text-center text-rose-500 text-xs">${team.l}</td><td class="py-2 px-1 text-center text-xs">${team.gf}</td><td class="py-2 px-1 text-center text-xs">${team.ga}</td><td class="py-2 px-1 text-center font-mono text-xs ${team.gd >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${team.gd > 0 ? '+' + team.gd : team.gd}</td><td class="py-2 px-2 text-center font-black text-indigo-600 text-xs">${team.pts}</td><td class="py-2 px-2 text-center">${formHtml}</td>${actionBtn}</tr>`;
-    });
-    // phase indicator update if exists
-    const phaseIndicator = document.getElementById('phase-indicator');
-    if (phaseIndicator) phaseIndicator.innerText = tournamentPhase === 'league' ? '🏆 League Phase' : '🥇 Knockout Stage';
-    generateTickerFacts();
-}
 
 // ==================== RENDER GAMEWEEK TABS ====================
-function renderGameweekTabs() {
-    const container = document.getElementById('gameweek-tabs');
-    if (!fixtures.length) return;
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    container.innerHTML = "";
-    
-    for (let r = 1; r <= totalRounds; r++) {
-        const roundFixtures = fixtures.filter(f => f.round === r && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
-        const allResolved = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        const isReleased = releasedGameweeks[r] === true;
-        
-        let statusHtml = allResolved ? `<span class="text-[9px] font-mono text-green-600 ml-1">✅ Completed</span>` : 
-                         (isReleased ? `<span class="text-[9px] font-mono text-emerald-500 ml-1">📢 Released</span>` : 
-                          `<span class="text-[9px] font-mono text-gray-400 ml-1">🔒 Locked</span>`);
-        
-        let integrityBtnHtml = '';
-        let releaseBtnHtml = '';
-        
-        if (isAdmin) {
-            integrityBtnHtml = `<button onclick="event.stopPropagation(); checkRoundIntegrity(${r})" class="ml-1 text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full hover:bg-blue-200" title="Check round integrity">🔍</button>`;
-            
-            if (isReleased) {
-                releaseBtnHtml = `<button onclick="event.stopPropagation(); lockGameweek(${r})" class="ml-1 text-[9px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full hover:bg-orange-200" title="Lock this gameweek">🔒 Lock</button>`;
-            } else {
-                releaseBtnHtml = `<button onclick="event.stopPropagation(); releaseNextRound()" class="ml-1 text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full hover:bg-emerald-200" title="Release this gameweek">📢 Release</button>`;
-            }
-        }
-        
-        const active = (r === currentSelectedRound);
-        const canView = isReleased || isAdmin;
-        
-        const btn = document.createElement('button');
-        btn.className = `px-3 py-1 text-[11px] font-mono rounded-full transition shrink-0 flex items-center gap-1 ${active ? 'bg-indigo-600 text-white shadow' : (canView ? 'bg-gray-100 text-gray-600 hover:bg-gray-200' : 'bg-gray-200 text-gray-400 cursor-not-allowed opacity-50')}`;
-        btn.innerHTML = `GW ${r} ${statusHtml} ${releaseBtnHtml} ${integrityBtnHtml}`;
-        
-        if (canView) {
-            btn.onclick = () => { currentSelectedRound = r; renderGameweekTabs(); renderFixtures(); };
-        } else {
-            btn.onclick = () => showToast(`⚠️ Gameweek ${r} not released yet!`);
-        }
-        
-        container.appendChild(btn);
-    }
-}
 
-function checkRoundIntegrity(roundNumber) {
-    const roundFixtures = fixtures.filter(f => f.round === roundNumber && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
-    let issues = [];
 
-    // Check 1: No team plays twice in this round
-    const teamsInRound = [];
-    for (const f of roundFixtures) {
-        if (teamsInRound.includes(f.home)) issues.push(`❌ ${f.home} appears twice in Round ${roundNumber}!`);
-        if (teamsInRound.includes(f.away)) issues.push(`❌ ${f.away} appears twice in Round ${roundNumber}!`);
-        teamsInRound.push(f.home, f.away);
-    }
 
-    // Check 2: No team plays itself
-    for (const f of roundFixtures) {
-        if (f.home === f.away && f.home !== "BYE") {
-            issues.push(`❌ Invalid fixture: ${f.home} vs ${f.away} (team cannot play itself)`);
-        }
-    }
 
-    // (Mirroring checks are removed because second half is shuffled)
 
-    // Display results in a modal (same as before)
-    let modalHtml = `
-        <div id="integrity-modal" class="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[80vh] overflow-y-auto">
-                <div class="p-4 border-b border-gray-200 sticky top-0 bg-white flex justify-between items-center">
-                    <h3 class="font-bold text-lg">🔍 Round ${roundNumber} Integrity Check</h3>
-                    <button onclick="closeIntegrityModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
-                </div>
-                <div class="p-4">
-    `;
-
-    if (issues.length === 0) {
-        modalHtml += `
-            <div class="text-center py-8">
-                <div class="text-5xl mb-3">✅</div>
-                <p class="text-green-600 font-bold">No issues found!</p>
-                <p class="text-sm text-gray-500 mt-2">Round ${roundNumber} is internally valid.</p>
-            </div>
-        `;
-    } else {
-        modalHtml += `
-            <div class="text-center mb-4">
-                <div class="text-5xl mb-3">⚠️</div>
-                <p class="text-red-600 font-bold">Found ${issues.length} issue(s)</p>
-            </div>
-            <div class="space-y-2">
-        `;
-        for (const issue of issues) {
-            modalHtml += `<div class="bg-red-50 border border-red-200 rounded-lg p-2 text-sm text-red-700">${issue}</div>`;
-        }
-        modalHtml += `</div>`;
-    }
-
-    modalHtml += `
-                </div>
-                <div class="p-3 bg-gray-50 text-right rounded-b-2xl">
-                    <button onclick="closeIntegrityModal()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-500">Close</button>
-                </div>
-            </div>
-        </div>
-    `;
-
-    const existingModal = document.getElementById('integrity-modal');
-    if (existingModal) existingModal.remove();
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    document.getElementById('integrity-modal').classList.remove('hidden');
-    document.getElementById('integrity-modal').classList.add('flex');
-}
-
-function closeIntegrityModal() {
-    const modal = document.getElementById('integrity-modal');
-    if (modal) modal.remove();
-}
 
 // ==================== RENDER FIXTURES ====================
-function renderFixtures() {
-    const container = document.getElementById('fixtures-container');
-    const scheduleSection = document.getElementById('schedule-section');
-    if (tournamentPhase !== 'league') {
-        if (scheduleSection) scheduleSection.classList.add('hidden');
-        container.innerHTML = '<div class="text-center text-gray-400 py-8">🏆 League phase completed. Knockout stage is active above.</div>';
-        return;
-    }
-    if (scheduleSection) scheduleSection.classList.remove('hidden');
-    
-    const isReleased = isGameweekReleased(currentSelectedRound);
-    
-    if (!isReleased && !isAdmin) {
-        container.innerHTML = `
-            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-8 text-center">
-                <div class="text-5xl mb-3">🔒</div>
-                <h3 class="font-bold text-amber-800 text-lg mb-2">Gameweek ${currentSelectedRound} Not Released Yet</h3>
-                <p class="text-amber-700 text-sm">The admin hasn't released this matchweek. Check back later!</p>
-                <div class="mt-4 w-16 h-1 bg-amber-300 rounded-full mx-auto"></div>
-            </div>
-        `;
-        return;
-    }
-    
-    container.innerHTML = "";
-    const roundFixtures = fixtures.filter(f => f.round === currentSelectedRound && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
-    
-    if (roundFixtures.length === 0) {
-        container.innerHTML = '<div class="text-center text-gray-400 py-8">No fixtures this gameweek</div>';
-        return;
-    }
-    
-    roundFixtures.forEach(f => {
-        const played = f.played;
-        const cancelled = f.cancelled;
-        if (cancelled) {
-            container.innerHTML += `<div class="bg-gray-100 p-3 rounded-xl border border-red-200"><div class="flex justify-between items-center"><span class="line-through">${f.home}</span><span class="text-red-500 text-xs">CANCELLED</span><span class="line-through">${f.away}</span></div></div>`;
-            return;
-        }
-        if (isAdmin) {
-            let homeDisplay = f.home === "VACANT" ? `<span class="font-semibold text-sm text-red-500 cursor-pointer" onclick="editFixtureTeamName(${f.id}, 'home')">[VACANT]</span>` : `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" onclick="editFixtureTeamName(${f.id}, 'home')">${f.home}</span>`;
-            let awayDisplay = f.away === "VACANT" ? `<span class="font-semibold text-sm text-red-500 cursor-pointer" onclick="editFixtureTeamName(${f.id}, 'away')">[VACANT]</span>` : `<span class="font-semibold cursor-pointer hover:text-indigo-600 transition text-sm" onclick="editFixtureTeamName(${f.id}, 'away')">${f.away}</span>`;
-            container.innerHTML += `<div class="bg-gray-50/60 p-3 rounded-xl border border-gray-100 shadow-sm w-full fixture-card" data-fixture-id="${f.id}"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div class="flex-1 flex items-center justify-center gap-2 text-center">${homeDisplay}</div><div class="flex items-center justify-center"><div class="flex items-center gap-1 bg-gray-100 px-2 py-1 rounded-full"><input type="number" id="home-score-${f.id}" value="${played ? f.homeScore : ''}" placeholder="0" class="w-10 text-center bg-transparent font-mono font-bold text-indigo-600 text-sm"><span class="text-gray-400">:</span><input type="number" id="away-score-${f.id}" value="${played ? f.awayScore : ''}" placeholder="0" class="w-10 text-center bg-transparent font-mono font-bold text-indigo-600 text-sm"></div></div><div class="flex-1 flex items-center justify-center gap-2 text-center">${awayDisplay}</div></div><div class="mt-2 flex justify-center gap-1"><button onclick="swapFixture(${f.id})" class="text-[10px] font-bold bg-amber-50 text-amber-700 px-2 py-1 rounded-full hover:bg-amber-100">🔄 Swap</button><button onclick="saveResult(${f.id})" class="text-[10px] font-bold bg-indigo-50 text-indigo-700 px-2 py-1 rounded-full hover:bg-indigo-100">💾 Save</button><button onclick="showMatchComment(${f.id})" class="text-[10px] font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded-full hover:bg-gray-200">📖</button><button onclick="openBanterModal(${f.id})" class="text-[10px] font-bold bg-purple-50 text-purple-600 px-2 py-1 rounded-full hover:bg-purple-100">🤣 Banter</button></div></div>`;
-        } else {
-            let homeName = f.home === "VACANT" ? "TBD" : f.home;
-            let awayName = f.away === "VACANT" ? "TBD" : f.away;
-            const predictionBtn = !played ? `<button onclick="openPredictionsModal(${f.id})" class="text-[11px] bg-gray-100 hover:bg-indigo-50 px-3 py-1 rounded-full">🔮 Predictions</button>` : `<div class="bg-gray-100 px-3 py-1 rounded-full font-mono font-bold text-sm">${f.homeScore} - ${f.awayScore}</div>`;
-            container.innerHTML += `<div class="bg-gray-50/60 p-3 rounded-xl border border-gray-100 shadow-sm w-full fixture-card" data-fixture-id="${f.id}"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div class="flex-1 text-right ${played && f.homeScore > f.awayScore ? 'text-gray-900 font-bold' : 'text-gray-600'}">${homeName}</div><div class="flex justify-center">${predictionBtn}</div><div class="flex-1 text-left ${played && f.awayScore > f.homeScore ? 'text-gray-900 font-bold' : 'text-gray-600'}">${awayName}</div></div><div class="mt-2 flex justify-center gap-1"><button onclick="showMatchComment(${f.id})" class="text-[11px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full">📖</button><button onclick="openBanterModal(${f.id})" class="text-[11px] bg-purple-50 hover:bg-purple-100 px-3 py-1 rounded-full">🤣 Banter</button></div></div>`;
-        }
-    });
-}
+
 
 // ==================== TEAM DETAILS ====================
 function showTeamDetails(teamName) {
@@ -3317,11 +2072,11 @@ function showTeamDetails(teamName) {
     if (!team) return;
 
     // Get all matches for this team
-    const teamMatches = fixtures.filter(f =>
+    const teamMatches = allFixtures().filter(f =>
         (f.home === teamName || f.away === teamName) &&
         f.played &&
         !f.cancelled
-    ).sort((a, b) => b.round - a.round);
+    ).reverse();
 
     // Calculate advanced stats (same as before)
     let cleanSheets = 0;
@@ -3414,7 +2169,7 @@ function showTeamDetails(teamName) {
             return `
                 <div class="flex items-center justify-between p-2 border-b border-gray-100 hover:bg-gray-50 rounded-lg transition">
                     <div class="flex items-center gap-2 w-24">
-                        <span class="text-xs font-mono text-gray-500">GW ${f.round}</span>
+                        <span class="text-xs font-mono text-gray-500">${f.label}</span>
                         <span class="text-xs">${locationIcon}</span>
                     </div>
                     <div class="flex-1 text-left">
@@ -3579,15 +2334,7 @@ function showUpcomingFixtures(teamName) {
     }
 
     // Rest of the function – filter fixtures, build list, show modal
-    const upcoming = fixtures.filter(f =>
-        (f.home === teamName || f.away === teamName) &&
-        !f.played &&
-        !f.cancelled
-    );
-
-    const isAdmin = userRole === 'admin';
-    const filtered = upcoming.filter(f => isAdmin || isGameweekReleased(f.round));
-    filtered.sort((a, b) => a.round - b.round);
+    const filtered = allFixtures().filter(f => (f.home === teamName || f.away === teamName) && !f.played && !f.cancelled);
 
     const modal = document.getElementById('upcoming-fixtures-modal');
     const teamNameSpan = document.getElementById('upcoming-team-name');
@@ -3613,21 +2360,14 @@ function showUpcomingFixtures(teamName) {
             const isHome = f.home === teamName;
             const opponent = isHome ? f.away : f.home;
             const location = isHome ? '🏠 Home' : '✈️ Away';
-            const isReleased = isGameweekReleased(f.round);
-            const status = isReleased ? '📢 Released' : '🔒 Locked';
-            const statusColor = isReleased ? 'text-emerald-600' : 'text-gray-400';
-
             return `
                 <div class="bg-gray-50 rounded-xl p-3 border border-gray-200 flex flex-wrap justify-between items-center gap-2">
                     <div class="flex-1 min-w-[120px]">
-                        <span class="font-mono text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">GW ${f.round}</span>
+                        <span class="font-mono text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">${f.label}</span>
                         <span class="text-xs font-medium ml-2">${location}</span>
                     </div>
                     <div class="flex-1 text-center font-semibold text-sm">
                         ${isHome ? teamName : opponent} vs ${isHome ? opponent : teamName}
-                    </div>
-                    <div class="text-xs font-mono ${statusColor}">
-                        ${status}
                     </div>
                 </div>
             `;
@@ -3680,372 +2420,19 @@ function generateRichReportFromEvents(home, away, homeScore, awayScore, events) 
     return report;
 }
 
-function showFirstHalfReviewModal() {
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    
-    // Get first half fixtures only
-    const firstHalfFixtures = fixtures.filter(f => f.round <= halfRounds && f.played && !f.cancelled);
-    
-    // Calculate standings at halfway
-    const halfStandings = {};
-    for (let t in teams) {
-        if (!teams[t].relegated) {
-            halfStandings[t] = {
-                name: t,
-                mp: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0,
-                homeW: 0, homeD: 0, homeL: 0, homeGF: 0, homeGA: 0,
-                awayW: 0, awayD: 0, awayL: 0, awayGF: 0, awayGA: 0
-            };
-        }
-    }
-    
-    let biggestWin = { home: null, away: null, margin: 0, score: "" };
-    let totalGoals = 0;
-    let totalMatches = 0;
-    
-    firstHalfFixtures.forEach(f => {
-        const h = f.home, a = f.away, hS = f.homeScore, aS = f.awayScore;
-        if (halfStandings[h] && halfStandings[a]) {
-            halfStandings[h].mp++;
-            halfStandings[a].mp++;
-            halfStandings[h].gf += hS;
-            halfStandings[h].ga += aS;
-            halfStandings[a].gf += aS;
-            halfStandings[a].ga += hS;
-            totalGoals += hS + aS;
-            totalMatches++;
-            
-            halfStandings[h].homeGF += hS;
-            halfStandings[h].homeGA += aS;
-            halfStandings[a].awayGF += aS;
-            halfStandings[a].awayGA += hS;
-            
-            if (hS > aS) {
-                halfStandings[h].w++;
-                halfStandings[h].pts += 3;
-                halfStandings[a].l++;
-                halfStandings[h].homeW++;
-                halfStandings[a].awayL++;
-            } else if (aS > hS) {
-                halfStandings[a].w++;
-                halfStandings[a].pts += 3;
-                halfStandings[h].l++;
-                halfStandings[a].awayW++;
-                halfStandings[h].homeL++;
-            } else {
-                halfStandings[h].d++;
-                halfStandings[a].d++;
-                halfStandings[h].pts += 1;
-                halfStandings[a].pts += 1;
-                halfStandings[h].homeD++;
-                halfStandings[a].awayD++;
-            }
-            
-            const margin = Math.abs(hS - aS);
-            if (margin > biggestWin.margin) {
-                biggestWin = { home: h, away: a, margin: margin, score: `${hS}-${aS}` };
-            }
-        }
-    });
-    
-    // Sort standings
-    const sorted = Object.values(halfStandings).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga));
-    
-    // Prepare team reviews array
-    const teamReviews = sorted.map((team, idx) => {
-        const ppg = (team.pts / team.mp).toFixed(1);
-        let review = "";
-        let emoji = "";
-        
-        if (team.pts >= team.mp * 2.3) {
-            emoji = "🏆🔥";
-            review = "Absolute dominance! Title favorites!";
-        } else if (team.pts >= team.mp * 1.8) {
-            emoji = "👍⭐";
-            review = "Strong first half. Top 4 contenders.";
-        } else if (team.pts >= team.mp * 1.2) {
-            emoji = "⚖️📊";
-            review = "Mid-table consistency. Solid but need improvement.";
-        } else {
-            emoji = "⚠️⬇️";
-            review = "Struggling. Relegation battle ahead.";
-        }
-        
-        const homeForm = `${team.homeW}-${team.homeD}-${team.homeL}`;
-        const awayForm = `${team.awayW}-${team.awayD}-${team.awayL}`;
-        const position = idx + 1;
-        
-        return { ...team, ppg, review, emoji, homeForm, awayForm, position };
-    });
-    
-    const topScorer = teamReviews[0];
-    const topDefense = teamReviews.reduce((a, b) => a.ga < b.ga ? a : b);
-    const avgGoals = (totalGoals / totalMatches).toFixed(2);
-    const totalPoints = teamReviews.reduce((sum, t) => sum + t.pts, 0);
-    
-    let currentReviewIndex = 0;
-    
-    // Function to update the review display
-    function updateReviewDisplay() {
-        const team = teamReviews[currentReviewIndex];
-        const reviewContainer = document.getElementById('team-review-dynamic');
-        if (!reviewContainer) return;
-        
-        const gd = team.gf - team.ga;
-        const positionIcon = team.position === 1 ? '🥇' : team.position === 2 ? '🥈' : team.position === 3 ? '🥉' : `#${team.position}`;
-        
-        reviewContainer.innerHTML = `
-            <div class="bg-gradient-to-br from-white to-gray-50 rounded-xl p-5 border-2 ${team.position <= 3 ? 'border-indigo-300' : 'border-gray-200'}">
-                <div class="flex justify-between items-start mb-3">
-                    <div>
-                        <span class="text-2xl font-bold text-indigo-700">${team.name}</span>
-                        <span class="ml-2 text-lg">${team.emoji}</span>
-                    </div>
-                    <span class="text-xs font-mono bg-indigo-100 text-indigo-700 px-3 py-1 rounded-full">${team.pts} pts</span>
-                </div>
-                <div class="flex items-center gap-2 mb-3">
-                    <span class="text-xs bg-gray-200 px-2 py-0.5 rounded-full">${positionIcon}</span>
-                    <span class="text-xs text-gray-500">PPG: ${team.ppg}</span>
-                    <span class="text-xs text-gray-500">GD: ${gd > 0 ? '+' + gd : gd}</span>
-                </div>
-                <p class="text-sm text-gray-700 mb-4 bg-indigo-50 p-3 rounded-lg">📝 ${team.review}</p>
-                <div class="grid grid-cols-2 gap-3 text-sm">
-                    <div class="bg-emerald-50 p-2 rounded-lg text-center">
-                        <p class="text-[10px] text-gray-500">🏠 HOME</p>
-                        <p class="font-bold">${team.homeForm}</p>
-                        <p class="text-xs">${team.homeGF} / ${team.homeGA}</p>
-                    </div>
-                    <div class="bg-amber-50 p-2 rounded-lg text-center">
-                        <p class="text-[10px] text-gray-500">✈️ AWAY</p>
-                        <p class="font-bold">${team.awayForm}</p>
-                        <p class="text-xs">${team.awayGF} / ${team.awayGA}</p>
-                    </div>
-                </div>
-                <div class="grid grid-cols-2 gap-3 mt-3 text-center">
-                    <div>
-                        <p class="text-[10px] text-gray-500">⚽ GOALS FOR</p>
-                        <p class="font-bold text-emerald-600">${team.gf}</p>
-                    </div>
-                    <div>
-                        <p class="text-[10px] text-gray-500">🥅 GOALS AGAINST</p>
-                        <p class="font-bold text-rose-500">${team.ga}</p>
-                    </div>
-                </div>
-                <div class="mt-3 pt-2 border-t border-gray-200">
-                    <div class="flex justify-between text-xs">
-                        <span>✅ Wins: ${team.w}</span>
-                        <span>🤝 Draws: ${team.d}</span>
-                        <span>❌ Losses: ${team.l}</span>
-                    </div>
-                </div>
-                <button onclick="closeFirstHalfReviewModal(); showTeamDetails('${team.name}')" class="w-full mt-3 text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 py-1.5 rounded-lg transition">📊 View Full Stats</button>
-            </div>
-        `;
-        
-        // Update navigation buttons
-        const prevBtn = document.getElementById('review-prev-btn');
-        const nextBtn = document.getElementById('review-next-btn');
-        const counter = document.getElementById('review-counter');
-        
-        if (prevBtn) prevBtn.disabled = currentReviewIndex === 0;
-        if (nextBtn) nextBtn.disabled = currentReviewIndex === teamReviews.length - 1;
-        if (counter) counter.innerText = `${currentReviewIndex + 1} / ${teamReviews.length}`;
-    }
-    
-    // Build modal HTML
-    let modalHtml = `
-        <div id="first-half-review-modal" class="fixed inset-0 z-50 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-            <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[95vh] overflow-y-auto">
-                <div class="p-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white sticky top-0 z-10">
-                    <div class="flex justify-between items-center">
-                        <div>
-                            <h2 class="text-xl font-bold">🏆 FIRST HALF COMPLETED!</h2>
 
-                            <p class="text-xs text-white/80">Rounds 1 - ${halfRounds} | ${CURRENT_LEAGUE === 'championsleague' ? 'Premier League' : 'Championship'}</p>
 
-                        </div>
-                        <button onclick="closeFirstHalfReviewModal()" class="text-white/80 hover:text-white text-2xl leading-5">&times;</button>
-                    </div>
-                </div>
-                
-                <div class="p-4 space-y-5">
-                    <!-- Stats Cards -->
-                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                        <div class="bg-gradient-to-br from-indigo-50 to-white p-2 rounded-xl text-center border border-indigo-100">
-                            <p class="text-xl font-bold text-indigo-600">${totalMatches}</p>
-                            <p class="text-[9px] text-gray-500">Matches</p>
-                        </div>
-                        <div class="bg-gradient-to-br from-emerald-50 to-white p-2 rounded-xl text-center border border-emerald-100">
-                            <p class="text-xl font-bold text-emerald-600">${totalGoals}</p>
-                            <p class="text-[9px] text-gray-500">Goals</p>
-                        </div>
-                        <div class="bg-gradient-to-br from-amber-50 to-white p-2 rounded-xl text-center border border-amber-100">
-                            <p class="text-xl font-bold text-amber-600">${avgGoals}</p>
-                            <p class="text-[9px] text-gray-500">Avg Goals</p>
-                        </div>
-                        <div class="bg-gradient-to-br from-rose-50 to-white p-2 rounded-xl text-center border border-rose-100">
-                            <p class="text-xl font-bold text-rose-600">${biggestWin.margin}</p>
-                            <p class="text-[9px] text-gray-500">Biggest Win</p>
-                        </div>
-                        <div class="bg-gradient-to-br from-purple-50 to-white p-2 rounded-xl text-center border border-purple-100">
-                            <p class="text-xl font-bold text-purple-600">${totalPoints}</p>
-                            <p class="text-[9px] text-gray-500">Points</p>
-                        </div>
-                    </div>
-                    
-                    <!-- Half Standings Table (compact) -->
-                    <div>
-                        <h3 class="font-bold text-gray-700 text-sm mb-2">📊 HALFWAY STANDINGS</h3>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-[10px]">
-                                <thead class="bg-gray-100">
-                                    <tr><th class="py-1 px-1">Pos</th><th class="py-1 px-1 text-left">Team</th><th class="py-1 px-1">PTS</th><th class="py-1 px-1">W</th><th class="py-1 px-1">D</th><th class="py-1 px-1">L</th><th class="py-1 px-1">GF</th><th class="py-1 px-1">GA</th><th class="py-1 px-1">GD</th></tr>
-                                </thead>
-                                <tbody>
-    `;
-    
-    teamReviews.forEach((team, idx) => {
-        const gd = team.gf - team.ga;
-        modalHtml += `
-            <tr class="border-b border-gray-100 cursor-pointer hover:bg-gray-50" onclick="closeFirstHalfReviewModal(); showTeamDetails('${team.name}')">
-                <td class="py-1 px-1 text-center font-bold ${idx === 0 ? 'text-indigo-600' : ''}">${idx + 1}${idx < 3 ? '🎯' : idx > teamReviews.length - 3 ? '⚠️' : ''}</td>
-                <td class="py-1 px-1 font-medium truncate max-w-[100px]">${team.name}</td>
-                <td class="py-1 px-1 text-center font-bold text-indigo-600">${team.pts}</td>
-                <td class="py-1 px-1 text-center text-emerald-600">${team.w}</td>
-                <td class="py-1 px-1 text-center">${team.d}</td>
-                <td class="py-1 px-1 text-center text-rose-500">${team.l}</td>
-                <td class="py-1 px-1 text-center">${team.gf}</td>
-                <td class="py-1 px-1 text-center">${team.ga}</td>
-                <td class="py-1 px-1 text-center ${gd >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${gd > 0 ? '+' + gd : gd}</td>
-            </tr>
-        `;
-    });
-    
-    modalHtml += `
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                    
-                    <!-- Team Review Carousel -->
-                    <div>
-                        <div class="flex justify-between items-center mb-3">
-                            <h3 class="font-bold text-gray-700 text-sm">📝 TEAM REVIEW</h3>
-                            <div class="flex items-center gap-2">
-                                <button id="review-prev-btn" onclick="navigateReview(-1)" class="bg-gray-200 hover:bg-gray-300 disabled:opacity-50 rounded-full w-7 h-7 flex items-center justify-center transition">◀</button>
-                                <span id="review-counter" class="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded-full">1 / ${teamReviews.length}</span>
-                                <button id="review-next-btn" onclick="navigateReview(1)" class="bg-gray-200 hover:bg-gray-300 disabled:opacity-50 rounded-full w-7 h-7 flex items-center justify-center transition">▶</button>
-                            </div>
-                        </div>
-                        <div id="team-review-dynamic">
-                            <!-- Dynamic content will be inserted here -->
-                        </div>
-                    </div>
-                    
-                    <!-- Highlights -->
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="bg-gradient-to-r from-yellow-50 to-amber-50 p-2 rounded-xl border border-amber-200 text-center">
-                            <p class="text-[10px] font-bold text-amber-700">🏆 TOP TEAM</p>
-                            <p class="font-bold text-sm truncate">${topScorer?.name}</p>
-                            <p class="text-[10px]">${topScorer?.pts} pts</p>
-                        </div>
-                        <div class="bg-gradient-to-r from-emerald-50 to-green-50 p-2 rounded-xl border border-emerald-200 text-center">
-                            <p class="text-[10px] font-bold text-emerald-700">🛡️ BEST DEFENSE</p>
-                            <p class="font-bold text-sm truncate">${topDefense?.name}</p>
-                            <p class="text-[10px]">${topDefense?.ga} goals</p>
-                        </div>
-                    </div>
-                    
-                    <div class="bg-amber-50 p-3 rounded-xl border border-amber-200 text-center">
-                        <p class="text-xs font-semibold text-amber-800">🎯 BIGGEST WIN</p>
-                        <p class="text-sm font-bold text-amber-900 truncate">${biggestWin.home} ${biggestWin.score} ${biggestWin.away}</p>
-                    </div>
-                    
-                    <div class="text-center text-[10px] text-gray-400 pt-2 border-t">
-                        The second half will now begin !
-                    </div>
-                </div>
-                <div class="p-3 bg-gray-50 text-right rounded-b-2xl">
-                    <button onclick="closeFirstHalfReviewModal()" class="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-500 transition">Continue to Second Half</button>
-                </div>
-            </div>
-        </div>
-    `;
-    
-    const existingModal = document.getElementById('first-half-review-modal');
-    if (existingModal) existingModal.remove();
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    document.getElementById('first-half-review-modal').classList.remove('hidden');
-    document.getElementById('first-half-review-modal').classList.add('flex');
-    
-    // Initialize the first review display
-    updateReviewDisplay();
-    
-    // Store currentIndex globally for navigation
-    window.currentReviewIndex = 0;
-    window.teamReviewsData = teamReviews;
-    window.updateReviewDisplayGlobal = updateReviewDisplay;
-}
 
-function navigateReview(direction) {
-    if (!window.teamReviewsData) return;
-    const newIndex = (window.currentReviewIndex || 0) + direction;
-    if (newIndex >= 0 && newIndex < window.teamReviewsData.length) {
-        window.currentReviewIndex = newIndex;
-        if (window.updateReviewDisplayGlobal) {
-            window.updateReviewDisplayGlobal();
-        }
-    }
-}
 
-function checkAndShowFirstHalfReview() {
-    const totalRounds = Math.max(...fixtures.map(f => f.round));
-    const halfRounds = totalRounds / 2;
-    const firstHalfFixtures = fixtures.filter(f => f.round <= halfRounds);
-    const allFirstHalfPlayed = firstHalfFixtures.length > 0 && 
-        firstHalfFixtures.every(f => f.played || f.cancelled);
-    
-    if (allFirstHalfPlayed && !localStorage.getItem('firstHalfReviewShown')) {
-        localStorage.setItem('firstHalfReviewShown', 'true');
-        showFirstHalfReviewModal();
-    }
-}
 
-function closeFirstHalfReviewModal() {
-    const modal = document.getElementById('first-half-review-modal');
-    if (modal) modal.remove();
-}
+
+
 
 // ==================== SAVE RESULT & GOAL EDITOR ====================
-function saveResult(fixtureId) {
-    const fixture = fixtures.find(f => f.id === fixtureId);
-    
-    const homeScore = document.getElementById(`home-score-${fixtureId}`).value;
-    const awayScore = document.getElementById(`away-score-${fixtureId}`).value;
-    if (homeScore === "" || awayScore === "") { alert("Enter both scores"); return; }
-    if (fixture.home === 'BYE' || fixture.away === 'BYE') { alert("Cannot save match with BYE team."); return; }
-    
-    pendingFixtureId = fixtureId;
-    pendingHomeScore = parseInt(homeScore);
-    pendingAwayScore = parseInt(awayScore);
-    
-    // If fixture already has a result, ask for confirmation before editing
-    if (fixture.played) {
-        if (confirm(`✏️ EDIT EXISTING RESULT?\n\nCurrent: ${fixture.home} ${fixture.homeScore}-${fixture.awayScore} ${fixture.away}\nNew: ${fixture.home} ${pendingHomeScore}-${pendingAwayScore} ${fixture.away}\n\nAll standings will be updated. Continue?`)) {
-            if (fixture.events && fixture.events.length > 0) {
-                openGoalEditorForEdit(fixture.events);
-            } else {
-                openGoalEditor();
-            }
-        }
-    } else {
-        openGoalEditor();
-    }
-}
+
 
 function openGoalEditor() {
-    const fixture = fixtures.find(f => f.id === pendingFixtureId);
+    const fixture = findFixture(pendingFixtureId);
     const totalGoals = pendingHomeScore + pendingAwayScore;
     let modalHtml = `<div id="goal-editor-modal" class="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"><div class="p-5 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white"><h3 class="font-bold text-lg">⚽ Enter Goal Details</h3><button onclick="closeGoalEditor()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div><div class="p-5 space-y-4"><p class="text-sm text-gray-600">Match: ${fixture.home} vs ${fixture.away}</p><p class="text-sm font-semibold">Score: ${pendingHomeScore} - ${pendingAwayScore}</p><div id="goals-list-container" class="space-y-3">`;
     for (let i = 0; i < totalGoals; i++) {
@@ -4058,7 +2445,7 @@ function openGoalEditor() {
 }
 function closeGoalEditor() { const modal = document.getElementById('goal-editor-modal'); if (modal) modal.remove(); pendingFixtureId = null; }
 function saveGoalsAndFinish() {
-    const fixture = fixtures.find(f => f.id === pendingFixtureId);
+    const fixture = findFixture(pendingFixtureId);
     if (!fixture) return;
     const goalEntries = document.querySelectorAll('.goal-entry');
     const events = [];
@@ -4082,27 +2469,22 @@ function saveGoalsAndFinish() {
     fixture.events = events;
     if (!fixture.predictions) fixture.predictions = [];
     if (!fixture.banter) fixture.banter = [];
-    updateTableCalculations();
+    updateQualificationStandings();
     saveToStorage();
     showToast(`Saved: ${fixture.home} ${pendingHomeScore}-${pendingAwayScore} ${fixture.away}`);
     closeGoalEditor();
     pendingFixtureId = null;
-    renderTable();
-    renderFixtures();
-    generateTickerFacts();
+    refreshAll();
     if (typeof confetti === 'function') confetti({ particleCount: 60, spread: 45, origin: { y: 0.7 } });
     
-    // Check if first half is now completed
-    checkAndShowFirstHalfReview();
     
     // Auto-validate integrity
-    validateFixtureIntegrity();
 }
 
 // ==================== EDIT EXISTING MATCH EVENTS ====================
 function editViewerEvents() {
     if (!isAdmin || currentViewerFixtureId === null) return;
-    const f = fixtures.find(f => f.id === currentViewerFixtureId);
+    const f = findFixture(currentViewerFixtureId);
     if (!f.played) return;
     pendingFixtureId = currentViewerFixtureId;
     pendingHomeScore = f.homeScore;
@@ -4111,7 +2493,7 @@ function editViewerEvents() {
     closeCommentViewer();
 }
 function openGoalEditorForEdit(existingEvents) {
-    const fixture = fixtures.find(f => f.id === pendingFixtureId);
+    const fixture = findFixture(pendingFixtureId);
     const totalGoals = pendingHomeScore + pendingAwayScore;
     let modalHtml = `<div id="goal-editor-modal" class="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"><div class="p-5 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white"><h3 class="font-bold text-lg">✏️ Edit Goal Details</h3><button onclick="closeGoalEditor()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div><div class="p-5 space-y-4"><p class="text-sm text-gray-600">Match: ${fixture.home} vs ${fixture.away}</p><p class="text-sm font-semibold">Score: ${pendingHomeScore} - ${pendingAwayScore}</p><div id="goals-list-container" class="space-y-3">`;
     for (let i = 0; i < totalGoals; i++) {
@@ -4124,7 +2506,7 @@ function openGoalEditorForEdit(existingEvents) {
     document.body.insertAdjacentHTML('beforeend', modalHtml);
 }
 function showMatchComment(fixtureId) {
-    const f = fixtures.find(f => f.id === fixtureId);
+    const f = findFixture(fixtureId);
     if (!f) { showToast("Fixture not found"); return; }
     currentViewerFixtureId = fixtureId;
     const modal = document.getElementById('comment-viewer-modal');
@@ -4140,7 +2522,7 @@ function showMatchComment(fixtureId) {
     if (eventsContainer && eventsDiv) {
         if (f.events && f.events.length > 0) {
             eventsContainer.classList.remove('hidden');
-            eventsDiv.innerHTML = f.events.map(ev => `<div class="flex justify-between border-b border-gray-200 py-1"><span class="font-mono w-12">${ev.minute}′</span><span class="flex-1">⚽ ${ev.team} - ${ev.player}${ev.goalType && ev.goalType !== 'Open play' ? ` [${ev.goalType}]` : ''}${ev.assist ? ` (assist: ${ev.assist})` : ''}</span></div>`).join('');
+            eventsDiv.innerHTML = f.events.map(ev => `<div class="flex justify-between border-b border-gray-200 py-1"><span class="font-mono w-12">${ev.minute}′</span><span class="flex-1">⚽ ${escapeHtml(ev.team)} - ${escapeHtml(ev.player)}${ev.goalType && ev.goalType !== 'Open play' ? ` [${ev.goalType}]` : ''}${ev.assist ? ` (assist: ${escapeHtml(ev.assist)})` : ''}</span></div>`).join('');
         } else { eventsContainer.classList.add('hidden'); }
     }
     const editBtn = document.getElementById('viewer-edit-btn');
@@ -4157,109 +2539,21 @@ function closeCommentViewer() {
 }
 
 // ==================== RELEGATION ====================
-function relegateTeam(teamName) {
-    if (!isAdmin) return;
-    if (tournamentPhase !== 'league') { showToast("Cannot relegate during knockout stage."); return; }
-    const team = teams[teamName];
-    if (!team) return;
-    if (team.relegated) { showToast(`${teamName} is already relegated.`); return; }
-    if (confirm(`Relegate ${teamName}? They will be removed from all future fixtures.`)) {
-        team.relegated = true;
-        fixtures.forEach(f => {
-            if (!f.played && !f.cancelled) {
-                if (f.home === teamName) { f.home = "VACANT"; f.vacantHome = true; }
-                if (f.away === teamName) { f.away = "VACANT"; f.vacantAway = true; }
-            }
-        });
-        saveToStorage();
-        showToast(`${teamName} relegated.`);
-        updateTableCalculations();
-        renderTable();
-        renderGameweekTabs();
-        renderFixtures();
-        renderRelegatedTeams();
-        generateTickerFacts();
-    }
-}
-function restoreTeam(teamName) {
-    if (!isAdmin) return;
-    if (tournamentPhase !== 'league') { showToast("Cannot restore during knockout stage."); return; }
-    const team = teams[teamName];
-    if (!team || !team.relegated) return;
-    if (confirm(`Restore ${teamName} to the league?`)) {
-        team.relegated = false;
-        saveToStorage();
-        showToast(`${teamName} restored.`);
-        updateTableCalculations();
-        renderTable();
-        renderGameweekTabs();
-        renderFixtures();
-        renderRelegatedTeams();
-        generateTickerFacts();
-    }
-}
-function renderRelegatedTeams() {
-    const container = document.getElementById('relegated-teams-list');
-    if (!container) return;
-    const relegated = Object.values(teams).filter(t => t.relegated);
-    if (relegated.length === 0) { container.innerHTML = '<p class="text-sm text-gray-400 italic">No relegated teams</p>'; return; }
-    container.innerHTML = relegated.map(team => `<div class="bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 flex items-center gap-2"><span class="text-sm font-medium text-red-700">${team.name}</span><button onclick="restoreTeam('${team.name}')" class="text-xs bg-green-100 hover:bg-green-200 text-green-700 px-2 py-0.5 rounded-full">↺ Restore</button></div>`).join('');
-}
+
+
+
 
 // ==================== PREDICTIONS ====================
-function openPredictionsModal(fixtureId) {
-    const f = fixtures.find(f => f.id === fixtureId);
-    if (!f) return;
-    currentPredictionFixtureId = fixtureId;
-    document.getElementById('prediction-match-name').innerText = `${f.home} vs ${f.away}`;
-    document.getElementById('prediction-nickname').value = '';
-    document.getElementById('prediction-home-score').value = '';
-    document.getElementById('prediction-away-score').value = '';
-    document.getElementById('predictions-list').innerHTML = '<div class="text-center text-gray-400 text-sm py-4">Loading predictions...</div>';
-    document.getElementById('predictions-modal').classList.remove('hidden');
-    renderPredictions(fixtureId);
-}
+
 function closePredictionsModal() { document.getElementById('predictions-modal').classList.add('hidden'); currentPredictionFixtureId = null; }
-function renderPredictions(fixtureId) {
-    const f = fixtures.find(f => f.id === fixtureId);
-    const container = document.getElementById('predictions-list');
-    if (!f.predictions || f.predictions.length === 0) { container.innerHTML = '<div class="text-center text-gray-400 text-sm py-4">🤔 No predictions yet. Be the first!</div>'; return; }
-    container.innerHTML = '';
-    [...f.predictions].reverse().forEach((pred, idx) => {
-        const originalIdx = f.predictions.length - 1 - idx;
-        const date = new Date(pred.timestamp).toLocaleString();
-        const deleteBtn = isAdmin ? `<button onclick="deletePrediction(${fixtureId}, ${originalIdx})" class="prediction-delete-btn text-xs text-rose-500 hover:text-rose-700 ml-2">🗑️</button>` : '';
-        container.innerHTML += `<div class="prediction-item"><div class="flex justify-between items-start"><div class="flex-1"><div class="flex items-center gap-2 flex-wrap"><span class="font-semibold text-sm text-gray-800">${escapeHtml(pred.nickname || 'Anonymous')}</span><span class="text-xs font-mono bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">${pred.homeScore} - ${pred.awayScore}</span></div><p class="text-[10px] text-gray-400 mt-1">${date}</p></div>${deleteBtn}</div></div>`;
-    });
-}
-function submitPrediction() {
-    if (!currentPredictionFixtureId) return;
-    const nickname = document.getElementById('prediction-nickname').value.trim();
-    const homeScore = parseInt(document.getElementById('prediction-home-score').value);
-    const awayScore = parseInt(document.getElementById('prediction-away-score').value);
-    if (isNaN(homeScore) || isNaN(awayScore)) { alert("Please enter valid scores."); return; }
-    if (nickname === "") { alert("Please enter your name."); return; }
-    const f = fixtures.find(f => f.id === currentPredictionFixtureId);
-    if (!f) return;
-    if (!f.predictions) f.predictions = [];
-    f.predictions.push({ nickname: nickname.slice(0,20), homeScore, awayScore, timestamp: Date.now() });
-    saveToStorage();
-    renderPredictions(currentPredictionFixtureId);
-    document.getElementById('prediction-nickname').value = '';
-    document.getElementById('prediction-home-score').value = '';
-    document.getElementById('prediction-away-score').value = '';
-    showToast("Prediction submitted!");
-}
-function deletePrediction(fixtureId, index) {
-    if (!isAdmin) return;
-    const f = fixtures.find(f => f.id === fixtureId);
-    if (f && f.predictions && f.predictions[index]) { f.predictions.splice(index,1); saveToStorage(); renderPredictions(fixtureId); showToast("Prediction deleted"); }
-}
+
+
+
 
 // ==================== EDIT REPORT ONLY ====================
 function editViewerComment() {
     if (!isAdmin || currentViewerFixtureId === null) return;
-    const f = fixtures.find(f => f.id === currentViewerFixtureId);
+    const f = findFixture(currentViewerFixtureId);
     if (!f.played) return;
     pendingFixtureId = currentViewerFixtureId;
     pendingHomeScore = f.homeScore;
@@ -4274,16 +2568,14 @@ function confirmComment() {
     if (pendingFixtureId === null) return;
     const finalReport = document.getElementById('comment-text').value.trim();
     if (finalReport === "") { alert("Report cannot be empty"); return; }
-    const fixture = fixtures.find(f => f.id === pendingFixtureId);
+    const fixture = findFixture(pendingFixtureId);
     if (!fixture) return;
     fixture.report = finalReport;
     saveToStorage();
     showToast(`Report updated for ${fixture.home} vs ${fixture.away}`);
     closeCommentModal(true);
     pendingFixtureId = null;
-    renderTable();
-    renderFixtures();
-    generateTickerFacts();
+    refreshAll();
 }
 function closeCommentModal(save = false) {
     const modal = document.getElementById('comment-modal');
@@ -4603,155 +2895,179 @@ function saveCelebrationContent() {
 }
 
 // ==================== BANTER ====================
-function openBanterModal(fixtureId) {
-    const f = fixtures.find(f => f.id === fixtureId);
-    if (!f) return;
-    currentBanterFixtureId = fixtureId;
-    document.getElementById('banter-match-name').innerText = `${f.home} vs ${f.away}`;
-    document.getElementById('banter-messages-container').innerHTML = '<div class="text-center text-gray-400 text-sm">Loading banter...</div>';
-    document.getElementById('banter-input').value = '';
-    document.getElementById('banter-modal').classList.remove('hidden');
-    renderBanterMessages(fixtureId);
-}
+
 function closeBanterModal() { document.getElementById('banter-modal').classList.add('hidden'); currentBanterFixtureId = null; }
-function postBanter() {
-    if (!currentBanterFixtureId) { showToast("No fixture selected"); return; }
-    const input = document.getElementById('banter-input');
-    const text = input.value.trim();
-    if (text === "") { alert("Write something funny!"); return; }
-    const fixture = fixtures.find(f => f.id === currentBanterFixtureId);
-    if (!fixture) return;
-    if (!fixture.banter) fixture.banter = [];
-    fixture.banter.push({ text: text.slice(0,200), timestamp: Date.now(), author: "Fan" });
-    saveToStorage();
-    input.value = '';
-    renderBanterMessages(currentBanterFixtureId);
-    showToast("Banter posted!");
-}
-function renderBanterMessages(fixtureId) {
-    const f = fixtures.find(f => f.id === fixtureId);
-    const container = document.getElementById('banter-messages-container');
-    if (!container) return;
-    if (!f?.banter || f.banter.length === 0) { container.innerHTML = '<div class="text-center text-gray-400 text-sm py-4">😴 No banter yet. Be the first!</div>'; return; }
-    container.innerHTML = '';
-    f.banter.forEach((msg, idx) => {
-        const date = new Date(msg.timestamp).toLocaleString();
-        const isSent = (msg.author === 'Fan');
-        const bubbleClass = isSent ? 'sent' : 'received';
-        const deleteBtn = isAdmin ? `<button onclick="deleteBanter(${fixtureId}, ${idx})" class="banter-delete-btn" title="Delete">🗑️</button>` : '';
-        container.innerHTML += `<div class="banter-message ${bubbleClass}" style="position: relative;"><div class="bubble">${deleteBtn}<p>${escapeHtml(msg.text)}</p><div class="message-meta"><span class="message-author">${escapeHtml(msg.author || 'Fan')}</span><span class="message-time">${date}</span></div></div></div>`;
-    });
-    container.scrollTop = container.scrollHeight;
-}
-function deleteBanter(fixtureId, index) {
-    if (!isAdmin) return;
-    const f = fixtures.find(f => f.id === fixtureId);
-    if (f && f.banter && f.banter[index]) { f.banter.splice(index,1); saveToStorage(); renderBanterMessages(fixtureId); showToast("Banter deleted"); }
-}
-function escapeHtml(str) { return str.replace(/[&<>]/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[m] || m)); }
+
+
+
+
 
 // ==================== RESET ====================
 function resetTournament() { 
     if (confirm("Wipe ALL data for Champions League? Cannot be undone.")) 
-        getTournamentRef().remove().then(() => location.reload()); 
+        db.ref(CURRENT_LEAGUE).update({ tournament_data: null, predictions: null, banter: null }).then(() => location.reload()); 
 }
 
-// ==================== INIT ====================
-window.onload = () => {
-    checkAndLoadTournament();
-    const savedRole = sessionStorage.getItem('tournamentRole');
-    if (savedRole === 'viewer' || savedRole === 'admin') {
-        selectRole(savedRole);
+// ==================== ADMIN LINK: yoursite/#admin=YOUR-CODE ====================
+async function hashCode(code) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function startApp() {
+    const match = location.hash.match(/^#admin=(.+)$/);
+    let code = sessionStorage.getItem('adminCode');
+    if (match) {
+        code = decodeURIComponent(match[1]);
+        history.replaceState(null, '', location.pathname + location.search); // hide code from address bar
     }
-    initRealtimeDatabaseSync();
-};
+    if (code) {
+        const data = (await getTournamentRef().once('value')).val() || {};
+        const expected = data.adminHash || await hashCode(data.password || '090541');
+        if (await hashCode(code) === expected) {
+            isAdmin = true; adminHash = expected;
+            sessionStorage.setItem('adminCode', code);
+        } else {
+            sessionStorage.removeItem('adminCode');
+            showToast('Wrong admin code');
+        }
+    }
+    getTournamentRef().on('value', snap => {
+        const data = snap.val();
+        const has = !!(data && (data.players || data.qualificationPlayoffs));
+        const show = (id, on) => document.getElementById(id).classList.toggle('hidden', !on);
+        show('dashboard-section', has);
+        show('setup-section', !has && isAdmin);
+        show('empty-state', !has && !isAdmin);
+        show('command-center', isAdmin);
+        show('admin-reset-container', isAdmin);
+        if (has) loadTournamentData(data);
+    });
+    initChatListener();
+    initBackToTop();
+    updateUnreadBadge();
+}
+function logoutAdmin() { sessionStorage.removeItem('adminCode'); location.reload(); }
+async function updateMasterPassword() {
+    const a = document.getElementById('new-password').value.trim();
+    const b = document.getElementById('confirm-password').value.trim();
+    if (a.length < 8) { showToast('Use at least 8 characters'); return; }
+    if (a !== b) { document.getElementById('password-match-error').classList.remove('hidden'); return; }
+    adminHash = await hashCode(a);
+    sessionStorage.setItem('adminCode', a);
+    saveToStorage();
+    closeChangePasswordModal();
+    showToast('Admin code updated');
+}
 
-// ==================== EXPOSE FUNCTIONS ====================
-// Core
-window.selectRole = selectRole;
-window.handleAdminToggleClick = handleAdminToggleClick;
-window.verifyAdminPassword = verifyAdminPassword;
-window.closePasswordModal = closePasswordModal;
-window.openChangePasswordModal = openChangePasswordModal;
-window.closeChangePasswordModal = closeChangePasswordModal;
-window.updateMasterPassword = updateMasterPassword;
+// ==================== FIXTURE LOOKUP ====================
+function allFixtures() {
+    const list = [];
+    tournament.qualificationPlayoffs.forEach(p => p.fixtures.forEach(f =>
+        list.push(Object.assign(f, { label: p.groupName ? `Group ${p.groupName}` : `Playoff ${p.round}` }))));
+    ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'THIRD_PLACE', 'FINAL'].forEach(s =>
+        tournament.knockoutStages[s].ties.forEach(t => t.legs.forEach(l =>
+            list.push(Object.assign(l, { label: getStageLabel(s).trim() })))));
+    return list;
+}
+function findFixture(id) { return allFixtures().find(f => String(f.id) === String(id)); }
+function refreshAll() {
+    updateQualificationStandings();
+    renderQualificationTable();
+    renderPlayoffTabs();
+    renderPlayoffFixtures();
+    renderKnockoutBracket();
+    updateTournamentStatusBar();
+}
+function cleanName(n) { return n.replace(/'/g, '’').replace(/[.#$\[\]\/\\"<>`]/g, '').trim(); }
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+function qualificationComplete() {
+    const p = tournament.qualificationPlayoffs;
+    const needed = tournament.format === 'groups' ? 4 : TOURNAMENT_CONFIG.qualificationRounds;
+    return p.length >= needed && p.every(r => r.fixtures.every(f => f.played));
+}
 
-// Team / Player
-window.generateTeamInputs = generateTeamInputs;
-window.initializeTournament = initializeTournament;
-window.applyBulkImport = applyBulkImport;                  // ← ADDED
-window.showTeamDetails = showTeamDetails;
-window.closeTeamModal = closeTeamModal;
-window.showUpcomingFixtures = showUpcomingFixtures;
-window.closeUpcomingFixturesModal = closeUpcomingFixturesModal;
-window.openPenaltyModal = openPenaltyModal;
-window.closePenaltyModal = closePenaltyModal;
-window.adjustPenalty = adjustPenalty;
-window.clearPenaltyPoints = clearPenaltyPoints;
-window.openReplaceTeamModal = openReplaceTeamModal;
-window.closeReplaceTeamModal = closeReplaceTeamModal;
-window.confirmReplaceTeam = confirmReplaceTeam;
+// ==================== FAN PREDICTIONS & BANTER (own database paths) ====================
+function fanRef(kind, id) { return db.ref(`${CURRENT_LEAGUE}/${kind}/${id}`); }
+let fanListener = null;
+function watchFan(kind, id, boxId, empty, row) {
+    if (fanListener) fanListener.off();
+    fanListener = fanRef(kind, id);
+    fanListener.on('value', snap => {
+        const items = Object.entries(snap.val() || {});
+        document.getElementById(boxId).innerHTML = items.map(([key, m]) => {
+            const del = isAdmin ? `<button onclick="fanRef('${kind}','${id}').child('${key}').remove()">🗑️</button>` : '';
+            return `<div class="prediction-item flex justify-between gap-2 text-sm"><span>${row(m)}</span>${del}</div>`;
+        }).join('') || `<div class="text-center text-gray-400 text-sm py-4">${empty}</div>`;
+    });
+}
+function openPredictionsModal(id) {
+    const f = findFixture(id);
+    if (!f) return;
+    currentPredictionFixtureId = id;
+    document.getElementById('prediction-match-name').innerText = `${f.home} vs ${f.away}`;
+    document.getElementById('predictions-modal').classList.remove('hidden');
+    watchFan('predictions', id, 'predictions-list', 'No predictions yet', m => `<b>${escapeHtml(m.nickname)}</b> ${Number(m.homeScore)} - ${Number(m.awayScore)}`);
+}
+function submitPrediction() {
+    const get = i => document.getElementById(i);
+    const nickname = get('prediction-nickname').value.trim().slice(0, 20);
+    const homeScore = parseInt(get('prediction-home-score').value), awayScore = parseInt(get('prediction-away-score').value);
+    if (!nickname || !(homeScore >= 0) || !(awayScore >= 0)) { alert('Enter your name and both scores'); return; }
+    if (findFixture(currentPredictionFixtureId)?.played) { showToast('Match already played'); return; }
+    fanRef('predictions', currentPredictionFixtureId).push({ nickname, homeScore, awayScore, timestamp: Date.now() })
+        .then(() => showToast('Prediction submitted!')).catch(() => showToast('Could not submit'));
+}
+function openBanterModal(id) {
+    const f = findFixture(id);
+    if (!f) return;
+    currentBanterFixtureId = id;
+    document.getElementById('banter-match-name').innerText = `${f.home} vs ${f.away}`;
+    document.getElementById('banter-modal').classList.remove('hidden');
+    watchFan('banter', id, 'banter-messages-container', 'No banter yet', m => escapeHtml(m.text));
+}
+function postBanter() {
+    const input = document.getElementById('banter-input'), text = input.value.trim().slice(0, 200);
+    if (!text) return;
+    fanRef('banter', currentBanterFixtureId).push({ text, timestamp: Date.now() })
+        .then(() => { input.value = ''; }).catch(() => showToast('Could not post'));
+}
 
-// Qualification
-window.saveQualificationResult = saveQualificationResult;
+// ==================== KNOCKOUT SCORES (with penalties) ====================
+function saveTieScores() {
+    if (!currentEditingTie) return;
+    const { stageId, tieIndex } = currentEditingTie;
+    const stage = tournament.knockoutStages[stageId], tie = stage.ties[tieIndex];
+    const val = i => document.getElementById(i).value.trim();
+    const scores = tie.legs.map((_, i) => [val(`tie-home-${i}`), val(`tie-away-${i}`)]);
+    if (scores.flat().some(v => v !== '' && !/^\d+$/.test(v))) { alert('Scores must be whole numbers, 0 or more'); return; }
+    tie.legs.forEach((leg, i) => {
+        const [h, a] = scores[i];
+        const played = h !== '' && a !== '';
+        const changed = !played || leg.homeScore !== +h || leg.awayScore !== +a;
+        leg.played = played;
+        leg.homeScore = played ? +h : null;
+        leg.awayScore = played ? +a : null;
+        if (changed) { leg.events = []; leg.report = played ? `${leg.home} ${h}-${a} ${leg.away}` : null; }
+    });
+    tie.winner = null; tie.penaltyWinner = null; tie.status = 'PENDING';
+    if (tie.legs.every(l => l.played)) {
+        const total = calculateAggregate(tie) || { home: tie.legs[0].homeScore, away: tie.legs[0].awayScore };
+        if (total.home === total.away) {
+            const pick = val('tie-penalty');
+            if (!pick) { showToast('Level tie: pick the penalty winner to finish it'); }
+            else { tie.penaltyWinner = pick; tie.winner = pick; }
+        } else tie.winner = total.home > total.away ? tie.home : tie.away;
+        if (tie.winner) tie.status = 'COMPLETED';
+    }
+    stage.status = stage.ties.every(t => t.winner) ? 'COMPLETED' : 'IN_PROGRESS';
+    if (stageId === 'FINAL') {
+        tournament.champion = tie.winner;
+        tournament.championDate = tie.winner ? Date.now() : null;
+    }
+    closeTieEditor();
+    saveToStorage();
+    refreshAll();
+    if (stageId === 'FINAL' && tie.winner) setTimeout(openCelebrationModal, 800);
+}
 
-// Command Center
-window.executeAdminCommandFromInput = executeAdminCommandFromInput;
-window.quickCommand = quickCommand;
-window.toggleCommandHistory = toggleCommandHistory;
-
-// Knockout / Tie editor
-window.renderKnockoutBracket = renderKnockoutBracket;
-window.openTieEditor = openTieEditor;                      // ← ADDED
-window.closeTieEditor = closeTieEditor;                    // ← ADDED
-window.saveTieScores = saveTieScores;                      // ← ADDED
-
-// Simulation
-window.simulateTournament = simulateTournament;            // ← ADDED
-
-// Match details / reports
-window.showMatchComment = showMatchComment;
-window.closeCommentViewer = closeCommentViewer;
-window.editViewerComment = editViewerComment;
-window.editViewerEvents = editViewerEvents;
-window.confirmComment = confirmComment;
-window.closeCommentModal = closeCommentModal;
-
-// Predictions
-window.openPredictionsModal = openPredictionsModal;
-window.closePredictionsModal = closePredictionsModal;
-window.submitPrediction = submitPrediction;
-window.deletePrediction = deletePrediction;
-
-// Banter
-window.openBanterModal = openBanterModal;
-window.closeBanterModal = closeBanterModal;
-window.postBanter = postBanter;
-window.deleteBanter = deleteBanter;
-
-// Chat & Polls
-window.openChatModal = openChatModal;
-window.closeChatModal = closeChatModal;
-window.sendChatMessage = sendChatMessage;
-window.deleteChatMessage = deleteChatMessage;
-window.onChatInput = onChatInput;
-window.openPollModal = openPollModal;
-window.closePollModal = closePollModal;
-window.addPollOption = addPollOption;
-window.removePollOption = removePollOption;
-window.createPoll = createPoll;
-window.deletePoll = deletePoll;
-window.votePoll = votePoll;
-window.sendTypingStatus = sendTypingStatus;
-
-// Celebration
-window.openCelebrationModal = openCelebrationModal;
-window.closeCelebrationModal = closeCelebrationModal;
-window.replayCelebration = replayCelebration;
-window.openCelebrationEditor = openCelebrationEditor;
-window.closeCelebrationEditor = closeCelebrationEditor;
-window.handleTrophyUpload = handleTrophyUpload;
-window.saveCelebrationContent = saveCelebrationContent;
-
-// Misc
-window.resetTournament = resetTournament;
+window.onload = startApp;

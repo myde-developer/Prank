@@ -17,27 +17,6 @@
 </head>
 <body class="bg-gradient-to-br from-slate-50 to-gray-100 font-['Inter'] text-gray-800 antialiased">
 
-    <!-- Role Selector Modal -->
-    <div id="role-selector" class="fixed inset-0 z-50 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-center mx-4">
-            <div class="mb-4">
-                <div class="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                    <span class="text-3xl">🏆</span>
-                </div>
-                <h2 class="text-2xl font-bold text-gray-800">DLS Tournament</h2>
-                <p class="text-gray-500 text-sm mt-1">Select your role to continue</p>
-            </div>
-            <div class="space-y-3">
-                <button onclick="selectRole('viewer')" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold transition">
-                    👁️ View Tournament (Read Only)
-                </button>
-                <button onclick="selectRole('admin')" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition">
-                    🔑 Admin (Manage Tournament)
-                </button>
-            </div>
-        </div>
-    </div>
-
     <!-- Header -->
     <header class="sticky top-0 z-40 bg-white/70 backdrop-blur-md border-b border-gray-200/80 shadow-xs px-6 py-4 flex flex-wrap justify-between items-center gap-3">
         <div class="flex items-center gap-3">
@@ -47,18 +26,13 @@
             </div>
         </div>
         <div class="flex items-center gap-3">
-            <div id="admin-toggle-container" class="hidden flex items-center gap-3 bg-gray-100/80 rounded-full px-4 py-1.5 border border-gray-200 shadow-inner">
-                <span id="admin-status-text" class="text-xs font-bold uppercase tracking-wide text-gray-600">🔒 READ ONLY</span>
-                <button onclick="handleAdminToggleClick()" id="admin-btn" class="relative inline-flex h-5 w-10 rounded-full bg-gray-300 transition-colors duration-200">
-                    <span id="admin-btn-dot" class="translate-x-0 inline-block h-4 w-4 rounded-full bg-white shadow transform transition duration-200 mt-0.5 ml-0.5"></span>
-                </button>
             </div>
-        </div>
     </header>
 
     <!-- Main -->
     <main class="max-w-7xl mx-auto px-4 py-8 space-y-10">
 
+        <div id="empty-state" class="hidden text-center text-gray-500 py-16">🏆 The tournament hasn’t started yet.</div>
         <!-- ===== SETUP SECTION ===== -->
         <section id="setup-section" class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-6 hidden">
             <h2 class="text-lg font-bold flex items-center gap-2"><span class="text-indigo-500">🏟️</span> Tournament Setup</h2>
@@ -81,14 +55,10 @@
                     <input type="number" id="team-count" min="2" value="20" placeholder="e.g., 20" class="bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 w-32" />
                     <button onclick="generateTeamInputs()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 rounded-xl text-sm font-bold transition">Configure Players</button>
                 </div>
-                <p class="text-xs text-gray-400 mt-1">The tournament requires exactly 20 players. Two qualification playoffs, then knockout.</p>
+                <p class="text-xs text-gray-400 mt-1">The tournament requires exactly 20 players. Two playoffs, top 16, then R16, quarters, semis, third place and final.</p>
             </div>
             <div id="step-2" class="hidden space-y-5">
-                <div class="flex flex-wrap gap-4 items-center justify-between bg-gray-50 p-3 rounded-xl">
-                    <span class="text-xs font-mono text-gray-500">Admin Security Code</span>
-                    <input type="text" id="tournament-password" value="090541" class="border border-gray-300 rounded-lg px-3 py-1 w-32 text-center font-mono" />
-                </div>
-                  <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-2">
+                <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-2">
     <label class="text-xs font-bold text-indigo-700 uppercase">📋 Bulk Import Players</label>
     <p class="text-[11px] text-gray-500">Paste one name per line. Numbering and bullets are stripped automatically.</p>
     <textarea id="bulk-import-text" rows="4" class="w-full bg-white border border-indigo-200 rounded-lg p-2 text-sm font-mono" placeholder="1. Ahmed&#10;2. Tunde&#10;3. Chidi"></textarea>
@@ -187,8 +157,6 @@
                 <div class="flex flex-wrap gap-2">
                     <button onclick="quickCommand('Create Playoff 1 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 1</button>
                     <button onclick="quickCommand('Create Playoff 2 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 2</button>
-                    <button onclick="quickCommand('Create Playoff 3 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 3</button>
-                    <button onclick="quickCommand('Create Playoff 4 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 4</button>
                     <button onclick="quickCommand('Qualify top 16.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">✅ Top 16</button>
                     <button onclick="quickCommand('Create Round of 16 randomly. Two legs.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🏆 R16</button>
                     <button onclick="quickCommand('Create quarter-finals randomly. Two legs.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🏆 QF</button>
@@ -275,7 +243,8 @@
 
             <!-- Admin reset container -->
             <div id="admin-reset-container" class="text-center hidden pt-4 space-x-3">
-                <button onclick="openChangePasswordModal()" class="text-xs text-indigo-600 hover:text-indigo-800 underline decoration-dotted">🔑 Change Master Password</button>
+                <button onclick="openChangePasswordModal()" class="text-xs text-indigo-600 hover:text-indigo-800 underline decoration-dotted">🔑 Change Admin Code</button>
+                <button onclick="logoutAdmin()" class="text-xs text-gray-500 underline decoration-dotted">🚪 Log out</button>
                 <button onclick="resetTournament()" class="text-xs text-rose-500 hover:text-rose-700 underline decoration-dotted">⚠️ Wipe tournament data</button>
             </div>
 
@@ -404,29 +373,10 @@
         </div>
     </div>
 
-    <!-- Team Select Modal -->
-    <div id="team-select-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-gray-200 overflow-hidden">
-            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">Select Team</h3><button onclick="closeTeamSelectModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
-            <div class="p-5"><p class="text-sm text-gray-600 mb-3">Choose the correct team for this fixture:</p><select id="team-select-dropdown" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm"></select></div>
-            <div class="p-4 bg-gray-50 flex gap-3 justify-end"><button onclick="closeTeamSelectModal()" class="px-4 py-2 text-sm border rounded-lg">Cancel</button><button onclick="confirmTeamSelection()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg">Confirm</button></div>
-        </div>
-    </div>
-
-    <!-- Password Modal -->
-    <div id="password-modal" class="fixed inset-0 z-50 hidden bg-gray-900/50 backdrop-blur-sm items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4">
-            <div class="flex items-center gap-3 border-b pb-3"><div class="bg-indigo-50 p-2 rounded-full">🔑</div><h3 class="font-bold">Admin Authentication</h3></div>
-            <input type="password" id="admin-password-input" placeholder="Enter master password" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono">
-            <p id="password-error" class="hidden text-red-500 text-xs text-center">❌ Invalid passcode</p>
-            <div class="flex gap-3"><button onclick="closePasswordModal()" class="flex-1 py-2 border rounded-lg">Cancel</button><button onclick="verifyAdminPassword()" class="flex-1 bg-indigo-600 text-white rounded-lg py-2 font-bold">Unlock</button></div>
-        </div>
-    </div>
-
     <!-- Change Password Modal -->
     <div id="change-password-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-gray-200 overflow-hidden">
-            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">🔐 Change Master Password</h3><button onclick="closeChangePasswordModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">🔐 Change Admin Code</h3><button onclick="closeChangePasswordModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
             <div class="p-5 space-y-3"><input type="password" id="new-password" placeholder="New password" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono"><input type="password" id="confirm-password" placeholder="Confirm" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono"><p id="password-match-error" class="hidden text-red-500 text-xs">Passwords do not match</p></div>
             <div class="p-4 bg-gray-50 flex gap-3 justify-end"><button onclick="closeChangePasswordModal()" class="px-4 py-2 text-sm border rounded-lg">Cancel</button><button onclick="updateMasterPassword()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg">Update</button></div>
         </div>

@@ -708,3 +708,5 @@ button:active::after {
 .bubble {
     position: relative;
 }
+
+#predictions-modal:not(.hidden), #banter-modal:not(.hidden), #penalty-modal:not(.hidden), #change-password-modal:not(.hidden) { display: flex; }
