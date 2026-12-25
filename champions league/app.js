@@ -301,8 +301,8 @@ function getCurrentUserId() {
 function generateGroupStage() {
     if (!isAdmin) return;
     const playerNames = Object.keys(teams).filter(n => !teams[n].relegated);
-    if (playerNames.length !== 20) {
-        showToast("Group stage requires exactly 20 players");
+    if (!validPlayerCount(playerNames.length)) {
+        showToast("Group stage needs an even number of players from 16 to 40");
         return;
     }
 
@@ -311,7 +311,7 @@ function generateGroupStage() {
     const groups = [];
 
     groupNames.forEach((gName, gIdx) => {
-        const groupPlayers = shuffled.slice(gIdx * 5, gIdx * 5 + 5);
+        const groupPlayers = shuffled.filter((_, i) => i % 4 === gIdx);
         const rounds = generateRoundRobinWithRest(groupPlayers);
         const fixtures = [];
 
@@ -349,7 +349,7 @@ function generateGroupStage() {
     renderQualificationTable();
     renderPlayoffTabs();
     renderPlayoffFixtures();
-    showToast("✅ Group stage created — 4 groups × 5 players");
+    showToast("✅ Group stage created — 4 groups");
 }
 
 // Circle-method round robin with 1 resting player per round
@@ -598,7 +598,7 @@ function renderGroupTables(container) {
         groupStandings.forEach((p, idx) => {
             const pos = idx + 1;
             const isQualified = tournament.qualificationConfirmed && pos <= 4;
-            const isEliminated = tournament.qualificationConfirmed && pos === 5;
+            const isEliminated = tournament.qualificationConfirmed && pos > 4;
             const rowClass = isQualified ? 'bg-emerald-50/60' : (isEliminated ? 'bg-rose-50/60' : '');
             const statusIcon = isQualified ? '✅' : (isEliminated ? '❌' : '');
             rowsHtml += `<tr class="${rowClass} hover:bg-gray-50 cursor-pointer" onclick="showTeamDetails('${p.name}')">
@@ -1746,9 +1746,10 @@ function adjustPenalty(delta) { if (!currentPenaltyTeam) return; const team = te
 function clearPenaltyPoints() { if (!currentPenaltyTeam) return; teams[currentPenaltyTeam].deductedPoints = 0; document.getElementById('current-penalty').innerText = "0"; saveToStorage(); refreshAll(); showToast(`Penalty cleared for ${currentPenaltyTeam}`); closePenaltyModal(); }
 
 // ==================== TOURNAMENT SETUP ====================
+function validPlayerCount(n) { return n >= 16 && n <= 40 && n % 2 === 0; }
 function generateTeamInputs() {
     const count = parseInt(document.getElementById('team-count').value);
-    if (isNaN(count) || count < 2) { alert("Enter at least 2 teams"); return; }
+    if (!validPlayerCount(count)) { alert("Enter an even number of players from 16 to 40"); return; }
     const container = document.getElementById('team-inputs-container');
     container.innerHTML = "";
     for (let i = 1; i <= count; i++) { container.innerHTML += `<div class="bg-gray-50 p-3 rounded-xl border border-gray-200"><div class="flex items-center gap-2"><span class="bg-gray-200 text-gray-600 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">${i}</span><input type="text" id="team-input-${i}" placeholder="Club name" class="flex-1 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-sm"></div></div>`; }
@@ -1767,7 +1768,8 @@ function initializeTournament() {
         if (name === "") name = `Team ${i}`;
         list.push({ name });
     }
-    if (list.length !== 20 || new Set(list.map(x => x.name)).size !== 20) { alert('Enter 20 different player names'); return; }
+    if (!validPlayerCount(list.length)) { alert('Enter an even number of players from 16 to 40'); return; }
+    if (new Set(list.map(x => x.name)).size !== list.length) { alert('Every player needs a different name'); return; }
     if (list.length % 2 !== 0) list.push({ name: "BYE" });
 
     teams = {};
@@ -2781,9 +2783,13 @@ function closeBanterModal() { document.getElementById('banter-modal').classList.
 
 
 // ==================== RESET ====================
-function resetTournament() { 
-    if (confirm("Wipe ALL data for Champions League? Cannot be undone.")) 
-        db.ref(CURRENT_LEAGUE).update({ tournament_data: null, predictions: null, banter: null }).then(() => location.reload()); 
+async function resetTournament() {
+    const final = tournament.knockoutStages.FINAL.ties[0];
+    if (tournament.champion && final && !hallEntries['f' + final.legs[0].id] && confirm(`Save ${tournament.champion} to the Hall of Fame first?`)) {
+        if (!await addCurrentToHall()) return;
+    }
+    if (confirm("Wipe this tournament? The Hall of Fame stays. Cannot be undone."))
+        db.ref(CURRENT_LEAGUE).update({ tournament_data: null, predictions: null, banter: null }).then(() => location.reload());
 }
 
 // ==================== ADMIN LINK: yoursite/#admin=YOUR-CODE ====================
@@ -2823,6 +2829,7 @@ async function startApp() {
     initChatListener();
     initBackToTop();
     updateUnreadBadge();
+    initHallOfFame();
 }
 function logoutAdmin() { sessionStorage.removeItem('adminCode'); location.reload(); }
 async function updateMasterPassword() {
@@ -3051,6 +3058,56 @@ function endKnockoutIntro() {
     koBurst({ particleCount: 150, spread: 100, origin: { y: 0.4 } });
     koPlaying = false;
     window.scrollTo({ top: 0 });
+}
+
+// ==================== HALL OF FAME (kept when a tournament is wiped) ====================
+let hallEntries = {};
+function hallRef() { return db.ref(`${CURRENT_LEAGUE}/hall_of_fame`); }
+function initHallOfFame() {
+    hallRef().on('value', snap => { hallEntries = snap.val() || {}; renderHallOfFame(); });
+}
+function renderHallOfFame() {
+    const list = Object.entries(hallEntries).sort((a, b) => b[1].date - a[1].date);
+    const titles = {};
+    list.forEach(([, e]) => titles[e.champion] = (titles[e.champion] || 0) + 1);
+    document.getElementById('hall-section').classList.toggle('hidden', !list.length && !isAdmin);
+    document.getElementById('hall-admin').classList.toggle('hidden', !isAdmin);
+    document.getElementById('hall-list').innerHTML = list.map(([key, e], i) => `<div class="hof-card ${i === 0 ? 'hof-latest' : ''}">
+        <div class="hof-icon">${i === 0 ? '👑' : '🏆'}</div>
+        <div class="hof-info">
+            <p class="hof-season">${escapeHtml(e.season)}</p>
+            <p class="hof-name">${escapeHtml(e.champion)} ${titles[e.champion] > 1 ? `<span>×${titles[e.champion]}</span>` : ''}</p>
+            ${e.runnerUp ? `<p class="hof-rest">🥈 ${escapeHtml(e.runnerUp)}${e.third ? ` · 🥉 ${escapeHtml(e.third)}` : ''}</p>` : ''}
+        </div>
+        ${isAdmin ? `<button onclick="removeFromHall('${key}')" aria-label="Remove">🗑️</button>` : ''}
+    </div>`).join('') || '<p class="text-sm text-gray-400">No champions yet.</p>';
+}
+async function addCurrentToHall() {
+    const final = tournament.knockoutStages.FINAL.ties[0];
+    if (!isAdmin || !tournament.champion || !final) { showToast('Finish the final first'); return false; }
+    const key = 'f' + final.legs[0].id; // same final = same entry, so no duplicates
+    const season = prompt('Name this season:', hallEntries[key]?.season || `Season ${Object.keys(hallEntries).length + 1}`);
+    if (!season) return false;
+    await hallRef().child(key).set({
+        season: season.slice(0, 30),
+        champion: tournament.champion,
+        runnerUp: final.home === tournament.champion ? final.away : final.home,
+        third: tournament.knockoutStages.THIRD_PLACE.ties[0]?.winner || '',
+        date: tournament.championDate || Date.now()
+    });
+    showToast('🏆 Added to the Hall of Fame');
+    return true;
+}
+function addPastChampion() {
+    if (!isAdmin) return;
+    const champion = cleanName(prompt('Champion’s name:') || '');
+    if (!champion) return;
+    const season = (prompt('Season name (e.g. Season 1):') || '').trim();
+    if (!season) return;
+    hallRef().push({ season: season.slice(0, 30), champion, runnerUp: '', third: '', date: Date.now() });
+}
+function removeFromHall(key) {
+    if (isAdmin && confirm('Remove this champion from the Hall of Fame?')) hallRef().child(key).remove();
 }
 
 window.onload = startApp;

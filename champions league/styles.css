@@ -757,3 +757,14 @@ body.ko-mode:not(.ko-qual) :is(#tournament-status-bar, #playoff-section, .qual-c
 @keyframes koSpin { to { transform:rotate(360deg); } }
 @keyframes koGlow { 50% { box-shadow:0 0 26px #fbbf24; } }
 @media (prefers-reduced-motion:reduce) { #ko-intro *, #ko-intro::before, .ko-final, .ko-reveal .ko-card { animation:none !important; } }
+
+/* ========== HALL OF FAME ========== */
+#hall-section { background:linear-gradient(135deg,#fffbeb,#fff); border:2px solid #fde68a; }
+.hof-card { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #fde68a; border-radius:14px; padding:12px; }
+.hof-latest { border:2px solid #f59e0b; background:linear-gradient(135deg,#fef3c7,#fff); box-shadow:0 8px 20px rgba(245,158,11,.25); }
+.hof-icon { font-size:32px; }
+.hof-info { flex:1; min-width:0; }
+.hof-season { font-size:10px; font-weight:800; letter-spacing:2px; text-transform:uppercase; color:#b45309; }
+.hof-name { font-size:18px; font-weight:900; overflow-wrap:anywhere; }
+.hof-name span { font-size:11px; background:#f59e0b; color:#fff; border-radius:99px; padding:2px 8px; vertical-align:middle; }
+.hof-rest { font-size:12px; color:#64748b; }
