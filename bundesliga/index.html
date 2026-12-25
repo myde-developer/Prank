@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Bundesliga</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4">
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js">
+    </script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1">
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="bg-gradient-to-br from-slate-50 to-gray-100 font-['Inter'] text-gray-800 antialiased">
+
+    <!-- Ticker -->
+    <div class="ticker-container">
+        <div class="ticker-wrapper" id="news-ticker">
+            <span class="inline-flex items-center gap-2">
+                <span class="w-2 h-2 bg-white rounded-full animate-pulse"></span>
+            </span>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-40 bg-white/70 backdrop-blur-md border-b border-gray-200/80 shadow-xs px-6 py-4 flex flex-wrap justify-between items-center gap-3">
+        <div class="flex items-center gap-3">
+            <div class="h-8 w-1.5 bg-gradient-to-b from-indigo-500 to-indigo-700 rounded-full"></div>
+            <div>
+                <h1 class="text-xl font-extrabold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent"> Bundesliga</h1>
+            </div>
+        </div>
+        <div class="flex items-center gap-3">
+<div id="admin-toggle-container" class="hidden flex items-center gap-3 bg-gray-100/80 rounded-full px-4 py-1.5 border border-gray-200 shadow-inner">
+    <span id="admin-status-text" class="text-xs font-bold uppercase tracking-wide text-gray-600">⚡ ADMIN MODE</span>
+    <button onclick="handleAdminToggleClick()" id="admin-btn" class="relative inline-flex h-5 w-10 rounded-full bg-indigo-600 transition-colors duration-200">
+        <span id="admin-btn-dot" class="translate-x-5 inline-block h-4 w-4 rounded-full bg-white shadow transform transition duration-200 mt-0.5 ml-0.5"></span>
+    </button>
+</div>
+        </div>
+    </header>
+
+    <!-- Main -->
+    <main class="max-w-6xl mx-auto px-4 py-8 space-y-10">
+
+        <!-- Setup Section -->
+        <section id="setup-section" class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-6 hidden">
+            <h2 class="text-lg font-bold flex items-center gap-2"><span class="text-indigo-500">📋</span> Create Bundesliga</h2>
+            <div id="step-1" class="space-y-3">
+                <label class="text-xs font-semibold text-gray-500 uppercase">Number of teams</label>
+                <div class="flex gap-3">
+                    <input type="number" id="team-count" min="2" placeholder="e.g., 20" class="bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 w-32" />
+                    <button onclick="generateTeamInputs()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 rounded-xl text-sm font-bold transition">Configure Teams</button>
+                </div>
+            </div>
+            <div id="step-2" class="hidden space-y-5">
+                <div class="flex flex-wrap gap-4 items-center justify-between bg-gray-50 p-3 rounded-xl">
+                    <span class="text-xs font-mono text-gray-500">Admin Security Code</span>
+                    <input type="text" id="tournament-password" value="090541" class="border border-gray-300 rounded-lg px-3 py-1 w-32 text-center font-mono" />
+                </div>
+                <div id="team-inputs-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                <button onclick="initializeTournament()" class="w-full bg-gradient-to-r from-indigo-600 to-indigo-700 text-white py-3 rounded-xl font-bold text-sm shadow-md hover:shadow-lg transition">🚀 Launch Bundesliga</button>
+            </div>
+        </section>
+
+        <!-- Dashboard Section -->
+        <section id="dashboard-section" class="hidden space-y-8">
+            <div class="rounded-2xl border border-gray-200 shadow-sm overflow-hidden league-table-container">
+                <div class="px-5 py-3 bg-gray-50/80 border-b border-gray-200 flex justify-between items-center">
+                    <h2 class="font-bold text-gray-700 flex items-center gap-2"><span>🏆</span> Bundesliga Table</h2>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs min-w-[650px]">
+                        <thead class="bg-gray-100 text-gray-500 text-[10px] font-mono uppercase">
+                            <tr>
+                                <th class="py-2 px-2 text-center">Pos</th>
+                                <th class="py-2 px-2 text-left">Team</th>
+                                <th class="py-2 px-1 text-center">MP</th>
+                                <th class="py-2 px-1 text-center">W</th>
+                                <th class="py-2 px-1 text-center">D</th>
+                                <th class="py-2 px-1 text-center">L</th>
+                                <th class="py-2 px-1 text-center">GF</th>
+                                <th class="py-2 px-1 text-center">GA</th>
+                                <th class="py-2 px-1 text-center">GD</th>
+                                <th class="py-2 px-2 text-center">PTS</th>
+                                <th class="py-2 px-2 text-center">Form</th>
+                                <th id="th-admin-actions" class="hidden py-2 px-2 text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="league-table-body"></tbody>
+                    </table>
+                </div>
+                <div id="admin-table-hint" class="hidden text-center text-[11px] text-indigo-500 bg-indigo-50 py-2 border-t border-indigo-100">✋ Admin: click team name in fixture to assign | 📖 for goal details</div>
+            </div>
+
+            <div id="schedule-section" class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+                <div class="flex flex-wrap justify-between items-center gap-3">
+                    <h2 class="font-bold text-gray-700">📅 Match Schedule</h2>
+                    <div id="gameweek-tabs" class="flex gap-1 overflow-x-auto pb-1"></div>
+                </div>
+<div id="round-timer-container" class="flex items-center justify-between bg-gray-50 p-3 rounded-xl mb-4">
+    <span class="text-sm font-medium">⏳ Time remaining: <span id="round-timer-countdown" class="font-mono font-bold text-indigo-600">--:--:--</span></span>
+    <button id="set-deadline-btn" onclick="openSetDeadlineModal()" class="hidden text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-3 py-1 rounded-full transition">Set Deadline</button>
+</div>
+                <div id="fixtures-container" class="flex flex-col gap-3">
+                    <div class="skeleton h-24 w-full rounded-xl"></div>
+                </div>
+            </div>
+
+            <div id="admin-reset-container" class="text-center hidden pt-4 space-x-3">
+                <button onclick="openChangePasswordModal()" class="text-xs text-indigo-600 hover:text-indigo-800 underline decoration-dotted">🔑 Change Master Password</button>
+                <button onclick="resetTournament()" class="text-xs text-rose-500 hover:text-rose-700 underline decoration-dotted">⚠️ Wipe league data (irreversible)</button>
+                <button onclick="openDirectFixtureEditor()" class="text-xs bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-3 py-1.5 rounded-full transition">✏️ Direct Fixture Editor</button>
+                <a href="../admin-panel.html" class="text-xs bg-purple-100 hover:bg-purple-200 text-purple-700 px-3 py-1.5 rounded-full transition">⚙️ Admin Panel (Promo/Releg)</a>
+            </div>
+        </section>
+    </main>
+
+    <!-- ====== MODALS ====== -->
+<!-- Team Modal -->
+<div id="team-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-gray-200 overflow-y-auto max-h-[90vh]">
+        <div class="p-5 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white">
+            <h3 id="team-modal-name" class="text-xl font-bold text-gray-800"></h3>
+            <button onclick="closeTeamModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+        </div>
+        <div class="p-5 space-y-5">
+            <!-- Basic stats -->
+            <div class="grid grid-cols-2 gap-3 text-sm">
+                <div class="bg-gray-50 p-3 rounded-xl text-center">
+                    <p class="text-gray-500 text-xs">Matches</p>
+                    <p class="text-2xl font-bold" id="modal-mp">-</p>
+                </div>
+                <div class="bg-gray-50 p-3 rounded-xl text-center">
+                    <p class="text-gray-500 text-xs">Points</p>
+                    <p class="text-2xl font-bold text-indigo-600" id="modal-pts">-</p>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div><p class="text-emerald-600 font-bold text-lg" id="modal-w">-</p><p class="text-[10px] text-gray-500">Wins</p></div>
+                <div><p class="text-amber-600 font-bold text-lg" id="modal-d">-</p><p class="text-[10px] text-gray-500">Draws</p></div>
+                <div><p class="text-rose-600 font-bold text-lg" id="modal-l">-</p><p class="text-[10px] text-gray-500">Losses</p></div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-center">
+                <div><span class="text-gray-700 font-medium">GF:</span> <span id="modal-gf">-</span></div>
+                <div><span class="text-gray-700 font-medium">GA:</span> <span id="modal-ga">-</span></div>
+                <div><span class="text-gray-700 font-medium">GD:</span> <span id="modal-gd" class="font-bold">-</span></div>
+                <div><span class="text-gray-700 font-medium">Penalty:</span> <span id="modal-penalty" class="text-rose-500">-</span></div>
+            </div>
+            <!-- Advanced stats -->
+            <div class="border-t pt-3 mt-2">
+                <p class="text-xs font-bold text-gray-500 mb-2">📊 Advanced Stats</p>
+                <div class="grid grid-cols-2 gap-2 text-sm">
+                    <div class="bg-indigo-50/30 p-2 rounded-lg text-center"><span class="text-gray-600 text-xs">Clean sheets</span><br><span id="modal-clean-sheets" class="font-bold text-indigo-600">-</span></div>
+                    <div class="bg-indigo-50/30 p-2 rounded-lg text-center"><span class="text-gray-600 text-xs">Avg GF/match</span><br><span id="modal-avg-gf" class="font-bold">-</span></div>
+                </div>
+                <div class="mt-2">
+                    <p class="text-xs text-gray-500">🏠 Home record (W-D-L): <span id="modal-home-record" class="font-mono">-</span></p>
+                    <p class="text-xs text-gray-500">✈️ Away record (W-D-L): <span id="modal-away-record" class="font-mono">-</span></p>
+                </div>
+            </div>
+            <!-- Form -->
+            <div><p class="text-xs font-semibold text-gray-500 mb-2">Recent Form (last 5)</p><div id="modal-form" class="flex gap-2 justify-center"></div></div>
+            <!-- Summary -->
+            <p id="modal-summary" class="text-xs text-gray-600 italic bg-gray-50 p-3 rounded-xl"></p>
+        </div>
+        <!-- Footer with buttons -->
+        <div class="p-4 bg-gray-50 flex flex-wrap gap-2 justify-end rounded-b-2xl">
+            <button onclick="closeTeamModal()" class="px-5 py-2 text-sm font-medium bg-white border border-gray-300 rounded-lg hover:bg-gray-100 transition">Close</button>
+            <!-- NEW Upcoming Fixtures button -->
+            <button onclick="showUpcomingFixtures(document.getElementById('team-modal-name').innerText)" class="px-5 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">View Team's Fixtures</button>
+            <!-- Admin-only buttons (hidden by default, shown via JS when admin) -->
+            <button id="modal-penalty-btn" onclick="closeTeamModal(); openPenaltyModal(document.getElementById('team-modal-name').innerText)" class="hidden px-5 py-2 text-sm font-medium bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition">⚖️ Edit Penalty</button>
+            <button id="modal-replace-btn" onclick="closeTeamModal(); openReplaceTeamModal(document.getElementById('team-modal-name').innerText)" class="hidden px-5 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">🔄 Replace Team</button>
+        </div>
+    </div>
+</div>
+
+    <!-- Upcoming Fixtures Modal -->
+    <div id="upcoming-fixtures-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-gray-200 overflow-y-auto max-h-[90vh]">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white">
+                <div>
+                    <h3 class="font-bold text-lg">Team's Fixtures</h3>
+                    <p class="text-xs text-gray-500" id="upcoming-team-name"></p>
+                </div>
+                <button onclick="closeUpcomingFixturesModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+            </div>
+            <div id="upcoming-fixtures-list" class="p-5 space-y-3">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="p-4 bg-gray-50 text-right rounded-b-2xl">
+                <button onclick="closeUpcomingFixturesModal()" class="px-5 py-2 text-sm font-medium bg-white border border-gray-300 rounded-lg hover:bg-gray-100">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Comment Viewer Modal -->
+    <div id="comment-viewer-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-gray-200 overflow-hidden">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">📝 Match Details</h3><button onclick="closeCommentViewer()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5 space-y-4">
+                <p class="text-sm font-semibold" id="viewer-match-name"></p>
+                <p class="text-xs text-gray-500">Score: <span id="viewer-score"></span></p>
+                <div id="viewer-events-container" class="hidden border-t pt-2"><p class="text-xs font-bold">⚽ Timeline</p><div id="viewer-events" class="max-h-40 overflow-y-auto text-xs space-y-1 mt-1"></div></div>
+            </div>
+            <div class="p-4 bg-gray-50 flex flex-wrap gap-2 justify-end">
+                <button onclick="closeCommentViewer()" class="px-4 py-2 text-sm border rounded-lg">Close</button>
+                <button id="viewer-edit-events-btn" onclick="editViewerEvents()" class="hidden px-4 py-2 text-sm bg-amber-600 text-white rounded-lg">⏱️ Edit Events</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Team Select Modal -->
+    <div id="team-select-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-gray-200 overflow-hidden">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">Select Team</h3><button onclick="closeTeamSelectModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5"><p class="text-sm text-gray-600 mb-3">Choose the correct team for this fixture:</p><select id="team-select-dropdown" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm"></select></div>
+            <div class="p-4 bg-gray-50 flex gap-3 justify-end"><button onclick="closeTeamSelectModal()" class="px-4 py-2 text-sm border rounded-lg">Cancel</button><button onclick="confirmTeamSelection()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg">Confirm</button></div>
+        </div>
+    </div>
+
+    <!-- Password Modal -->
+    <div id="password-modal" class="fixed inset-0 z-50 hidden bg-gray-900/50 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4">
+            <div class="flex items-center gap-3 border-b pb-3"><div class="bg-indigo-50 p-2 rounded-full">🔑</div><h3 class="font-bold">Admin Authentication</h3></div>
+            <input type="password" id="admin-password-input" placeholder="Enter master password" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono">
+            <p id="password-error" class="hidden text-red-500 text-xs text-center">❌ Invalid passcode</p>
+            <div class="flex gap-3"><button onclick="closePasswordModal()" class="flex-1 py-2 border rounded-lg">Cancel</button><button onclick="verifyAdminPassword()" class="flex-1 bg-indigo-600 text-white rounded-lg py-2 font-bold">Unlock</button></div>
+        </div>
+    </div>
+
+    <!-- Change Password Modal -->
+    <div id="change-password-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-gray-200 overflow-hidden">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">🔐 Change Master Password</h3><button onclick="closeChangePasswordModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5 space-y-3"><input type="password" id="new-password" placeholder="New password" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono"><input type="password" id="confirm-password" placeholder="Confirm" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-center font-mono"><p id="password-match-error" class="hidden text-red-500 text-xs">Passwords do not match</p></div>
+            <div class="p-4 bg-gray-50 flex gap-3 justify-end"><button onclick="closeChangePasswordModal()" class="px-4 py-2 text-sm border rounded-lg">Cancel</button><button onclick="updateMasterPassword()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg">Update</button></div>
+        </div>
+    </div>
+
+    <!-- Penalty Modal -->
+    <div id="penalty-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-gray-200 overflow-hidden">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">⚖️ Penalty Points</h3><button onclick="closePenaltyModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5 text-center space-y-4">
+                <p class="text-sm text-gray-600" id="penalty-team-name"></p>
+                <div class="flex items-center justify-center gap-3">
+                    <button onclick="adjustPenalty(-3)" class="bg-red-100 text-red-700 px-3 py-1 rounded-full text-sm font-bold">-3</button>
+                    <button onclick="adjustPenalty(-1)" class="bg-red-100 text-red-700 px-3 py-1 rounded-full">-1</button>
+                    <span class="text-xl font-mono font-bold" id="current-penalty">0</span>
+                    <button onclick="adjustPenalty(1)" class="bg-green-100 text-green-700 px-3 py-1 rounded-full">+1</button>
+                    <button onclick="adjustPenalty(3)" class="bg-green-100 text-green-700 px-3 py-1 rounded-full">+3</button>
+                </div>
+                <button onclick="clearPenaltyPoints()" class="w-full bg-amber-100 hover:bg-amber-200 font-bold py-2 rounded-full text-sm">Set to 0</button>
+            </div>
+            <div class="p-4 bg-gray-50 text-right"><button onclick="closePenaltyModal()" class="px-4 py-2 text-sm border rounded-lg">Close</button></div>
+        </div>
+    </div>
+
+<!-- Deadline Modal -->
+<div id="deadline-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
+        <h3 class="font-bold text-lg mb-4">⏰ Set Gameweek Deadline</h3>
+        <p class="text-sm text-gray-600 mb-2">Set a deadline for Gameweek <span id="deadline-round-number" class="font-bold"></span></p>
+        <input type="datetime-local" id="deadline-datetime" class="w-full bg-gray-50 border rounded-xl px-4 py-2 mb-4">
+        <div class="flex gap-3">
+            <button onclick="closeDeadlineModal()" class="flex-1 py-2 border rounded-lg hover:bg-gray-100">Cancel</button>
+            <button onclick="confirmSetDeadline()" class="flex-1 bg-indigo-600 text-white rounded-lg py-2 font-bold hover:bg-indigo-700">Set Deadline</button>
+        </div>
+    </div>
+</div>
+
+    <!-- Replace Team Modal -->
+    <div id="replace-team-modal" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-gray-200 overflow-hidden">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center"><h3 class="font-bold">🔄 Replace Team</h3><button onclick="closeReplaceTeamModal()" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button></div>
+            <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-600">Replace <span id="replace-old-team-name" class="font-bold text-indigo-600"></span> with a new team.</p>
+                <input type="text" id="replace-new-team-name" placeholder="Enter new team name" class="w-full bg-gray-50 border rounded-xl px-4 py-2.5 text-sm">
+                <p class="text-xs text-amber-600">⚠️ This will update ALL fixtures and keep all stats.</p>
+                <div class="flex gap-3"><button onclick="closeReplaceTeamModal()" class="flex-1 py-2 border rounded-lg">Cancel</button><button onclick="confirmReplaceTeam()" class="flex-1 bg-indigo-600 text-white rounded-lg py-2 font-bold">Confirm</button></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating admin buttons -->
+    <div class="fixed bottom-24 right-5 z-50 flex flex-col-reverse items-end gap-2">
+        <div id="floating-admin-menu" class="hidden">
+            <div class="bg-white rounded-full shadow-lg p-2 flex gap-2 border border-gray-200">
+                <button onclick="openChangePasswordModal()" class="w-10 h-10 rounded-full bg-indigo-100 text-indigo-600 hover:bg-indigo-200 transition" title="Change Password">🔑</button>
+                <button onclick="resetTournament()" class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 hover:bg-rose-200 transition" title="Wipe Data">⚠️</button>
+            </div>
+        </div>
+    </div>
+
+    <button id="backToTop" class="fixed bottom-5 left-1/2 transform -translate-x-1/2 z-50 bg-indigo-600/60 hover:bg-indigo-600 text-white rounded-full p-2 shadow-lg hidden w-9 h-9">↑</button>
+
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 space-y-2"></div>
+
+    <script src="app.js">
+    </script>
+</body>
+</html>
