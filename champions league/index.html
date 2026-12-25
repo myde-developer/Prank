@@ -42,7 +42,7 @@
     <div class="flex flex-col sm:flex-row gap-3 mt-2 text-sm">
         <label class="flex items-center gap-2 cursor-pointer">
             <input type="radio" name="tournament-format" value="playoffs" checked class="accent-indigo-600">
-            <span><b>Match Days</b> — four random draws, no rematches</span>
+            <span><b>Playoffs</b> — two random draws, no rematches</span>
         </label>
         <label class="flex items-center gap-2 cursor-pointer">
             <input type="radio" name="tournament-format" value="groups" class="accent-indigo-600">
@@ -119,10 +119,10 @@
                 <div id="qualification-hint" class="text-center text-[11px] text-gray-400 bg-gray-50 py-2 border-t border-gray-200"></div>
             </div>
 
-            <!-- Qualification Match Days Fixtures -->
+            <!-- Qualification Playoffs Fixtures -->
             <div id="playoff-section" class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
                 <div class="flex flex-wrap justify-between items-center gap-3">
-                    <h2 class="font-bold text-gray-700">Qualification Match Days</h2>
+                    <h2 class="font-bold text-gray-700">Qualification Playoffs</h2>
                     <div id="playoff-tabs" class="flex gap-1 overflow-x-auto pb-1"></div>
                 </div>
                 <div id="playoff-fixtures-container" class="flex flex-col gap-3">
@@ -157,10 +157,8 @@
                 <div id="command-preview" class="hidden bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 space-y-2 text-sm"></div>
                 <div id="command-history-list" class="hidden max-h-48 overflow-y-auto bg-gray-50 rounded-xl p-3 space-y-1 text-xs border border-gray-200"></div>
                 <div class="flex flex-wrap gap-2">
-                    <button onclick="quickCommand('Create Match Day 1 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Match Day 1</button>
-                    <button onclick="quickCommand('Create Match Day 2 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Match Day 2</button>
-                    <button onclick="quickCommand('Create Match Day 3 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Match Day 3</button>
-                    <button onclick="quickCommand('Create Match Day 4 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Match Day 4</button>
+                    <button onclick="quickCommand('Create Playoff 1 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 1</button>
+                    <button onclick="quickCommand('Create Playoff 2 randomly.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🔀 Playoff 2</button>
                     <button onclick="quickCommand('Qualify top 16.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">✅ Top 16</button>
                     <button onclick="quickCommand('Create Round of 16 randomly. Two legs.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🏆 R16</button>
                     <button onclick="quickCommand('Create quarter-finals randomly. Two legs.')" class="text-[10px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full transition">🏆 QF</button>

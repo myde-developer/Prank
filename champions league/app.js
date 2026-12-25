@@ -130,7 +130,7 @@ function closeTieEditor() {
 
 // ==================== TOURNAMENT DATA STRUCTURE ====================
 const TOURNAMENT_CONFIG = {
-    qualificationRounds: 4,
+    qualificationRounds: 2,
     qualifiers: 16,
     knockoutStages: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'],
     legs: { ROUND_OF_16: 2, QUARTER_FINAL: 2, SEMI_FINAL: 2, FINAL: 1 }
@@ -257,7 +257,7 @@ function updateFormatChip() {
         if (row) row.appendChild(chip);
     }
     const isGroups = tournament.format === 'groups';
-    chip.innerText = isGroups ? '👥 Groups' : '🎲 Match Days';
+    chip.innerText = isGroups ? '👥 Groups' : '🎲 Playoffs';
     chip.className = 'text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full ' +
         (isGroups ? 'bg-purple-100 text-purple-700' : 'bg-indigo-100 text-indigo-700');
 }
@@ -416,7 +416,7 @@ function getPlayerGroup(playerName) {
 // ==================== QUALIFICATION PLAYOFFS ====================
 function generateQualificationPlayoff(roundIndex) {
     if (!isAdmin) return;
-    if (roundIndex > TOURNAMENT_CONFIG.qualificationRounds) { showToast('Only four match days'); return; }
+    if (roundIndex > TOURNAMENT_CONFIG.qualificationRounds) { showToast('Only two playoffs'); return; }
     const playerNames = Object.keys(teams).filter(name => !teams[name].relegated);
     if (playerNames.length % 2 !== 0) {
         showToast("Odd number of players – add a BYE or remove one.");
@@ -450,8 +450,8 @@ function generateQualificationPlayoff(roundIndex) {
     renderQualificationTable();
     renderPlayoffTabs();
     renderPlayoffFixtures();
-    showToast(`Match Day ${roundIndex} created with ${fixtures.length} matches.`);
-    addCommandHistory(`Created Match Day ${roundIndex} randomly.`);
+    showToast(`Playoff ${roundIndex} created with ${fixtures.length} matches.`);
+    addCommandHistory(`Created Playoff ${roundIndex} randomly.`);
 }
 
 function updateQualificationStandings() {
@@ -649,7 +649,7 @@ function renderPlayoffTabs() {
     if (!container) return;
     const playoffs = tournament.qualificationPlayoffs;
     if (playoffs.length === 0) {
-        container.innerHTML = '<span class="text-xs text-gray-400">No match days created yet.</span>';
+        container.innerHTML = '<span class="text-xs text-gray-400">No playoffs created yet.</span>';
         return;
     }
     container.innerHTML = '';
@@ -657,7 +657,7 @@ function renderPlayoffTabs() {
         const btn = document.createElement('button');
         const isActive = (currentSelectedRound === p.round);
         btn.className = `px-3 py-1 text-[11px] font-mono rounded-full transition shrink-0 ${isActive ? 'bg-indigo-600 text-white shadow' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`;
-        btn.innerText = p.groupName ? `Group ${p.groupName}` : `Match Day ${p.round}`;
+        btn.innerText = p.groupName ? `Group ${p.groupName}` : `Playoff ${p.round}`;
         btn.onclick = () => { currentSelectedRound = p.round; renderPlayoffTabs(); renderPlayoffFixtures(); };
         container.appendChild(btn);
     });
@@ -839,7 +839,7 @@ function detectIntent(normalized) {
 }
 
 function detectStage(normalized) {
-    const day = normalized.match(/match ?day ?([1-4])/);
+    const day = normalized.match(/match ?day ?([1-2])/);
     if (day) return { stage: `PLAYOFF_${day[1]}`, type: 'qualification' };
     if (normalized.includes('playoff 1') || normalized.includes('playoff1') || normalized.includes('qualification 1')) return { stage: 'PLAYOFF_1', type: 'qualification' };
     if (normalized.includes('playoff 2') || normalized.includes('playoff2') || normalized.includes('qualification 2')) return { stage: 'PLAYOFF_2', type: 'qualification' };
@@ -1842,7 +1842,7 @@ function initializeTournament() {
         document.getElementById('floating-admin-menu')?.classList.remove('hidden');
     }
 
-    const formatLabel = format === 'groups' ? 'Group Stage' : 'Match Days';
+    const formatLabel = format === 'groups' ? 'Group Stage' : 'Playoffs';
     showToast(`🚀 ${formatLabel} launched with ${Object.keys(teams).length} players!`);
 }
 
@@ -2528,7 +2528,7 @@ async function playCelebrationSequence() {
     introEl.textContent = '';
     introEl.classList.add('typewriter-cursor');
 
-    const formatWord = tournament.format === 'groups' ? 'the group stage' : 'the match days';
+    const formatWord = tournament.format === 'groups' ? 'the group stage' : 'the playoffs';
     const intro = tournament.celebration?.intro
         || `${tournament.champion} are the champions of the DLS Tournament after battling through ${formatWord}. Here's how they did it.`;
 
@@ -2559,7 +2559,7 @@ function getChampionJourney(champion) {
         const isGroup = !!p.groupName;
         journey.push({
             key: isGroup ? `GROUP_${p.groupName}` : `PLAYOFF_${p.round}`,
-            label: isGroup ? `Group ${p.groupName}` : `Match Day ${p.round}`,
+            label: isGroup ? `Group ${p.groupName}` : `Playoff ${p.round}`,
             matches: matches.map(f => ({
                 home: f.home, away: f.away,
                 homeScore: f.homeScore, awayScore: f.awayScore,
@@ -2854,7 +2854,7 @@ async function updateMasterPassword() {
 function allFixtures() {
     const list = [];
     tournament.qualificationPlayoffs.forEach(p => p.fixtures.forEach(f =>
-        list.push(Object.assign(f, { label: p.groupName ? `Group ${p.groupName}` : `Match Day ${p.round}` }))));
+        list.push(Object.assign(f, { label: p.groupName ? `Group ${p.groupName}` : `Playoff ${p.round}` }))));
     ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'THIRD_PLACE', 'FINAL'].forEach(s =>
         tournament.knockoutStages[s].ties.forEach(t => t.legs.forEach(l =>
             list.push(Object.assign(l, { label: getStageLabel(s).trim() })))));
