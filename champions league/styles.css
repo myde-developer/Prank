@@ -710,3 +710,44 @@ button:active::after {
 }
 
 #predictions-modal:not(.hidden), #banter-modal:not(.hidden), #penalty-modal:not(.hidden), #change-password-modal:not(.hidden) { display: flex; }
+
+/* ========== KNOCKOUT NIGHT THEME ========== */
+#knockout-bracket-section { background:#080d2b; border-color:#2d3a78; padding:1rem 0.5rem; color:#fff; }
+#knockout-bracket-section h2 { color:#fff; }
+.ko-board { max-width:760px; margin:0 auto; text-align:center; }
+.ko-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:center; }
+.ko-grid > div { padding:0 2px; min-width:0; }
+.ko-label { font-size:10px; letter-spacing:3px; text-transform:uppercase; color:#9aa6d1; margin:10px 0 6px; }
+.ko-card { background:#111a45; border:1px solid #2d3a78; border-radius:10px; font-size:11px; color:#aab4dc; overflow:hidden; }
+.ko-card > div { display:flex; justify-content:space-between; gap:2px; padding:6px 5px; }
+.ko-card > div + div { border-top:1px solid #2d3a78; }
+.ko-card span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ko-card small { display:block; font-size:9px; padding-bottom:2px; }
+.ko-card .ko-win { color:#fff; font-weight:800; } .ko-win b { color:#5eead4; }
+.ko-empty > div { justify-content:center; }
+.ko-join { position:relative; height:24px; padding:0 !important; }
+.ko-join::before { content:''; position:absolute; top:0; left:25%; right:25%; height:12px; border:solid #5b6bc0; border-width:0 2px 2px; }
+.ko-join::after, .ko-stem { content:''; position:absolute; top:12px; left:50%; width:2px; height:12px; background:#5b6bc0; }
+.ko-stem { position:static; margin:0 auto; }
+.ko-flip { transform:scaleY(-1); }
+.ko-final { border:2px solid #f5c76a; border-radius:20px; background:#1b1650; padding:4px 12px 14px; max-width:300px; margin:0 auto; }
+.ko-final .ko-card { font-size:16px; }
+.ko-champ { color:#f5c76a; font-size:22px; font-weight:900; margin-top:10px; }
+.ko-third { max-width:180px; margin:0 auto; }
+.ko-board button, #ko-intro button { margin-top:14px; padding:9px 20px; border-radius:99px; background:#f5c76a; color:#080d2b; font-weight:700; font-size:13px; }
+.ko-reveal .ko-card { animation:koDrop .7s both; }
+body.ko-mode { background:#050920; animation:none; }
+body.ko-mode header { background:#080d2b; border-color:#2d3a78; }
+body.ko-mode header h1 { color:#fff; background:none; -webkit-text-fill-color:#fff; }
+body.ko-mode:not(.ko-qual) :is(#tournament-status-bar, #playoff-section, .qual-card) { display:none; }
+#ko-intro { position:fixed; inset:0; z-index:70; display:flex; align-items:center; justify-content:center; text-align:center; padding:24px; overflow:hidden; color:#fff; background:radial-gradient(circle at 50% 45%,#24307a,#050920 70%); }
+#ko-intro h2 { font-size:38px; font-weight:900; text-transform:uppercase; line-height:1.15; margin:12px 0; animation:koDrop 1s both; }
+.ko-kicker { letter-spacing:5px; font-size:12px; color:#f5c76a; text-transform:uppercase; }
+.ko-team { font-size:clamp(34px,11vw,72px); font-weight:900; text-transform:uppercase; overflow-wrap:anywhere; text-shadow:0 0 30px #5b6bc0; }
+.ko-left { animation:koLeft .6s .2s both; } .ko-right { animation:koRight .6s 1s both; }
+.ko-vs { font-size:22px; color:#f5c76a; margin:14px 0; animation:koDrop .4s .7s both; }
+#ko-intro .ko-skip { position:absolute; top:calc(8px + env(safe-area-inset-top)); right:14px; background:transparent; color:#9aa6d1; }
+@keyframes koDrop { from { opacity:0; transform:scale(1.8); } }
+@keyframes koLeft { from { opacity:0; transform:translateX(-100vw) skewX(-20deg); } }
+@keyframes koRight { from { opacity:0; transform:translateX(100vw) skewX(20deg); } }
+@media (prefers-reduced-motion:reduce) { .ko-left,.ko-right,.ko-vs,.ko-reveal .ko-card,#ko-intro h2 { animation:none !important; } }

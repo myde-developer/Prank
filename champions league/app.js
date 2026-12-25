@@ -1178,128 +1178,6 @@ function createKnockoutStage(stageId, source, drawType, legs, force = false) {
     showToast(`${getStageLabel(stageId)} created with ${ties.length} ties.`);
 }
 
-function renderKnockoutBracket() {
-    const container = document.getElementById('bracket-inner');
-    if (!container) {
-        console.warn('Bracket container not found');
-        return;
-    }
-
-    const stages = ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'THIRD_PLACE', 'FINAL'];
-    let hasStage = false;
-    let html = '<div class="bracket-grid">';
-
-    stages.forEach((stageId) => {
-        const stageObj = tournament.knockoutStages?.[stageId];
-        if (!stageObj || !Array.isArray(stageObj.ties) || stageObj.ties.length === 0) return;
-
-        hasStage = true;
-        const label = getStageLabel(stageId);
-        const isFinal = (stageId === 'FINAL');
-
-        html += `<div class="bracket-round">`;
-        html += `<div class="bracket-round-label">${label}</div>`;
-
-        stageObj.ties.forEach((tie, tieIdx) => {
-            const leg1 = tie.legs?.[0];
-            const leg2 = tie.legs?.[1];
-            const hasWinner = !!tie.winner;
-
-            html += `<div class="bracket-tie" data-stage="${stageId}" data-index="${tieIdx}">`;
-
-            // Leg 1
-            if (leg1) {
-                const score1 = leg1.played ? `${leg1.homeScore}-${leg1.awayScore}` : '—';
-                const isWinner1 = hasWinner && tie.winner === leg1.home;
-                html += `<div class="bracket-match ${isWinner1 ? 'winner' : ''}">
-                    <span class="team-name">${leg1.home}</span>
-                    <span class="score">${score1}</span>
-                    <span class="team-name">${leg1.away}</span>
-                </div>`;
-            }
-
-            // Leg 2
-            if (leg2) {
-                const score2 = leg2.played ? `${leg2.homeScore}-${leg2.awayScore}` : '—';
-                const isWinner2 = hasWinner && tie.winner === leg2.home;
-                html += `<div class="bracket-match ${isWinner2 ? 'winner' : ''}">
-                    <span class="team-name">${leg2.home}</span>
-                    <span class="score">${score2}</span>
-                    <span class="team-name">${leg2.away}</span>
-                </div>`;
-            }
-
-            // Aggregate (only for two-leg ties)
-            if (leg1 && leg2) {
-                const agg = calculateAggregate(tie);
-                if (agg) {
-                    html += `<div class="bracket-aggregate">Agg: ${agg.home} – ${agg.away}</div>`;
-                }
-            }
-
-            // Winner / status
-            if (tie.winner) {
-                html += `<div class="bracket-winner">✓ ${tie.winner} advances</div>`;
-            } else if (tie.status === 'COMPLETED') {
-                html += `<div class="bracket-winner text-amber-600">⚖️ Tie – admin resolve</div>`;
-            } else if (tie.legs.some(l => l.played)) {
-                html += `<div class="bracket-winner text-blue-500">⏳ In progress</div>`;
-            } else {
-                html += `<div class="bracket-winner text-gray-400">⏳ Pending</div>`;
-            }
-
-            // Admin edit button
-            if (isAdmin) {
-                html += `<div class="bracket-admin-actions">
-                    <button onclick="openTieEditor('${stageId}', ${tieIdx})" 
-                            class="edit-scores-btn" title="Edit scores for this tie">
-                        ✏️ Edit Scores
-                    </button>
-                </div>`;
-            }
-
-            html += `</div>`;
-        });
-
-        html += `</div>`;
-    });
-
-    html += '</div>';
-
-    // ---- ADD CHAMPION OVERLAY IF FINAL IS COMPLETE ----
-    if (tournament.champion) {
-    html += `
-        <div class="champion-overlay">
-            <div class="champion-content">
-                <div class="champion-trophy">🏆</div>
-                <div class="champion-name">${tournament.champion}</div>
-                <div class="champion-label">TOURNAMENT CHAMPION</div>
-                ${tournament.championDate ? `<div class="champion-date">${new Date(tournament.championDate).toLocaleDateString()}</div>` : ''}
-                <button onclick="openCelebrationModal()" class="mt-5 bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold px-6 py-2.5 rounded-full text-sm pointer-events-auto transition shadow-lg">
-                    🎉 View Full Celebration
-                </button>
-            </div>
-        </div>
-    `;
-}
-
-    const section = document.getElementById('knockout-bracket-section');
-    if (!section) return;
-
-    if (hasStage) {
-        container.innerHTML = html;
-        section.classList.remove('hidden');
-        const label = document.getElementById('knockout-stage-label');
-        if (label) {
-            const current = tournament.currentStage;
-            label.innerText = current ? getStageLabel(current) : 'Knockout';
-        }
-    } else {
-        container.innerHTML = '<div class="text-center text-gray-400 py-8">No knockout stage created yet.</div>';
-        section.classList.add('hidden');
-    }
-}
-
 function calculateAggregate(tie) {
     const legs = tie.legs;
     if (legs.length < 2) return null;
@@ -3068,6 +2946,102 @@ function saveTieScores() {
     saveToStorage();
     refreshAll();
     if (stageId === 'FINAL' && tie.winner) setTimeout(openCelebrationModal, 800);
+}
+
+// ==================== KNOCKOUT BRACKET + GRAND OPENING ====================
+let koPlaying = false, koTimer = null, koShowQual = false;
+
+// Order each round so the lines join the right ties, even with a random draw
+function koOrder(ties, parents) {
+    const out = [];
+    parents.forEach(p => [p?.home, p?.away].forEach(n => out.push(ties.find(t => n && t.winner === n && !out.includes(t)) || null)));
+    const rest = ties.filter(t => !out.includes(t));
+    return out.map(t => t || rest.shift() || null).map(t => t || null);
+}
+function koCard(tie, stageId, delay) {
+    if (!tie) return '<div class="ko-card ko-empty"><div>?</div><div>?</div></div>';
+    const two = tie.legs.length > 1;
+    const played = tie.legs.filter(l => l.played);
+    const total = side => played.length ? played.reduce((s, l) => s + (l.home === tie[side] ? l.homeScore : l.awayScore), 0) : '';
+    const row = side => `<div class="${tie.winner === tie[side] ? 'ko-win' : ''}"><span>${escapeHtml(tie[side])}</span><b>${total(side)}${tie.penaltyWinner === tie[side] ? 'ᵖ' : ''}</b></div>`;
+    const legs = two && played.length ? `<small>${played.map(l => l.home === tie.home ? `${l.homeScore}-${l.awayScore}` : `${l.awayScore}-${l.homeScore}`).join(' · ')}</small>` : '';
+    const index = tournament.knockoutStages[stageId].ties.indexOf(tie);
+    const edit = isAdmin ? `onclick="openTieEditor('${stageId}', ${index})" role="button" tabindex="0"` : '';
+    return `<div class="ko-card" style="animation-delay:${delay}s" ${edit}>${row('home')}${row('away')}${legs}</div>`;
+}
+function renderKnockoutBracket(reveal = false) {
+    const section = document.getElementById('knockout-bracket-section');
+    const stages = tournament.knockoutStages;
+    const has = stages.ROUND_OF_16.ties.length > 0;
+    section.classList.toggle('hidden', !has);
+    applyKnockoutTheme(has);
+    if (!has) return;
+
+    const final = stages.FINAL.ties;
+    const sf = koOrder(stages.SEMI_FINAL.ties, final.length ? final : [null]);
+    const qf = koOrder(stages.QUARTER_FINAL.ties, sf);
+    const r16 = koOrder(stages.ROUND_OF_16.ties, qf);
+    const row = (list, stage, span, start) => list.map((t, i) => `<div style="grid-column:span ${span}">${koCard(t, stage, (start + i) * 0.15)}</div>`).join('');
+    const join = (n, span, flip) => Array(n).fill(`<div class="ko-join ${flip ? 'ko-flip' : ''}" style="grid-column:span ${span}"></div>`).join('');
+    const label = t => `<p class="ko-label">${t}</p>`;
+    const third = stages.THIRD_PLACE.ties[0];
+    const champ = tournament.champion;
+
+    document.getElementById('bracket-inner').innerHTML = `<div class="ko-board ${reveal ? 'ko-reveal' : ''}">
+        ${label('Round of 16')}<div class="ko-grid">${row(r16.slice(0, 4), 'ROUND_OF_16', 1, 0)}${join(2, 2)}
+        ${row(qf.slice(0, 2), 'QUARTER_FINAL', 2, 8)}${join(1, 4)}${row(sf.slice(0, 1), 'SEMI_FINAL', 4, 12)}</div>
+        <div class="ko-stem"></div>
+        <div class="ko-final">${label('The final')}${koCard(final[0], 'FINAL', 2.3)}
+        ${champ ? `<div class="ko-champ">🏆 ${escapeHtml(champ)}</div><button onclick="openCelebrationModal()">View celebration</button>` : ''}</div>
+        <div class="ko-stem"></div>
+        <div class="ko-grid">${row(sf.slice(1, 2), 'SEMI_FINAL', 4, 13)}${join(1, 4, true)}
+        ${row(qf.slice(2, 4), 'QUARTER_FINAL', 2, 10)}${join(2, 2, true)}${row(r16.slice(4, 8), 'ROUND_OF_16', 1, 4)}</div>
+        ${third ? label('Third place') + `<div class="ko-third">${koCard(third, 'THIRD_PLACE', 2.6)}</div>` : ''}
+        <button onclick="playKnockoutIntro()">▶ Replay the opening</button>
+    </div>`;
+    document.getElementById('knockout-stage-label').innerText = getStageLabel(tournament.currentStage || 'ROUND_OF_16').trim();
+
+    if (!isAdmin && !koPlaying && localStorage.getItem('koSeen') !== koDrawId()) playKnockoutIntro();
+}
+function koDrawId() { return String(tournament.knockoutStages.ROUND_OF_16.ties[0]?.legs[0]?.id); }
+
+// Viewers get the night theme, with qualification tucked behind a button
+function applyKnockoutTheme(has) {
+    const on = has && !isAdmin;
+    document.body.classList.toggle('ko-mode', on);
+    document.body.classList.toggle('ko-qual', on && koShowQual);
+    document.getElementById('qualification-single-table').parentElement.classList.add('qual-card');
+    document.getElementById('ko-qual-btn').classList.toggle('hidden', !on);
+}
+function toggleQualification() { koShowQual = !koShowQual; applyKnockoutTheme(true); }
+
+function playKnockoutIntro() {
+    const ties = tournament.knockoutStages.ROUND_OF_16.ties;
+    if (!ties.length || koPlaying) return;
+    koPlaying = true;
+    const box = document.createElement('div');
+    box.id = 'ko-intro';
+    box.innerHTML = `<div id="ko-stage"><p class="ko-kicker">DLS Tournament</p><h2>The knockouts are here</h2><p>May the best team win.</p><button onclick="koStep(0)">Meet the last 16</button></div><button class="ko-skip" onclick="endKnockoutIntro()">Skip</button>`;
+    document.body.appendChild(box);
+    document.body.style.overflow = 'hidden';
+}
+function koStep(i) {
+    const tie = tournament.knockoutStages.ROUND_OF_16.ties[i];
+    if (!tie) {
+        document.getElementById('ko-stage').innerHTML = `<h2>16 enter.<br>1 lifts the trophy.</h2><button onclick="endKnockoutIntro()">See the bracket</button>`;
+        return;
+    }
+    document.getElementById('ko-stage').innerHTML = `<p class="ko-kicker">Tie ${i + 1} of 8</p><div class="ko-team ko-left">${escapeHtml(tie.home)}</div><div class="ko-vs">VS</div><div class="ko-team ko-right">${escapeHtml(tie.away)}</div>`;
+    koTimer = setTimeout(() => koStep(i + 1), 2600);
+}
+function endKnockoutIntro() {
+    clearTimeout(koTimer);
+    localStorage.setItem('koSeen', koDrawId());
+    document.getElementById('ko-intro')?.remove();
+    document.body.style.overflow = '';
+    renderKnockoutBracket(true);
+    koPlaying = false;
+    window.scrollTo({ top: 0 });
 }
 
 window.onload = startApp;
