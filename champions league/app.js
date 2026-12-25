@@ -2997,7 +2997,7 @@ function renderKnockoutBracket(reveal = false) {
         <div class="ko-grid">${row(sf.slice(1, 2), 'SEMI_FINAL', 4, 13)}${join(1, 4, true)}
         ${row(qf.slice(2, 4), 'QUARTER_FINAL', 2, 10)}${join(2, 2, true)}${row(r16.slice(4, 8), 'ROUND_OF_16', 1, 4)}</div>
         ${third ? label('Third place') + `<div class="ko-third">${koCard(third, 'THIRD_PLACE', 2.6)}</div>` : ''}
-        <button onclick="playKnockoutIntro()">▶ Replay the opening</button>
+        ${isAdmin ? '<button onclick="playKnockoutIntro()">▶ Preview the opening</button>' : ''}
     </div>`;
     document.getElementById('knockout-stage-label').innerText = getStageLabel(tournament.currentStage || 'ROUND_OF_16').trim();
 
@@ -3021,18 +3021,26 @@ function playKnockoutIntro() {
     koPlaying = true;
     const box = document.createElement('div');
     box.id = 'ko-intro';
-    box.innerHTML = `<div id="ko-stage"><p class="ko-kicker">DLS Tournament</p><h2>The knockouts are here</h2><p>May the best team win.</p><button onclick="koStep(0)">Meet the last 16</button></div><button class="ko-skip" onclick="endKnockoutIntro()">Skip</button>`;
+    box.innerHTML = `<div id="ko-stage"><div class="ko-trophy">🏆</div><p class="ko-kicker">DLS Tournament</p><h2>The knockouts are here</h2><p>May the best team win.</p><button onclick="koStep(0)">Meet the last 16</button></div><button class="ko-skip" onclick="endKnockoutIntro()">Skip</button>`;
     document.body.appendChild(box);
     document.body.style.overflow = 'hidden';
+}
+function koBurst(options) {
+    if (typeof confetti === 'function') confetti({ zIndex: 100, disableForReducedMotion: true, ...options });
 }
 function koStep(i) {
     const tie = tournament.knockoutStages.ROUND_OF_16.ties[i];
     if (!tie) {
+        koBurst({ particleCount: 250, spread: 130, origin: { y: 0.6 } });
         document.getElementById('ko-stage').innerHTML = `<h2>16 enter.<br>1 lifts the trophy.</h2><button onclick="endKnockoutIntro()">See the bracket</button>`;
         return;
     }
     document.getElementById('ko-stage').innerHTML = `<p class="ko-kicker">Tie ${i + 1} of 8</p><div class="ko-team ko-left">${escapeHtml(tie.home)}</div><div class="ko-vs">VS</div><div class="ko-team ko-right">${escapeHtml(tie.away)}</div>`;
-    koTimer = setTimeout(() => koStep(i + 1), 2600);
+    koTimer = setTimeout(() => {
+        koBurst({ particleCount: 50, angle: 60, spread: 70, origin: { x: 0, y: 0.6 } });
+        koBurst({ particleCount: 50, angle: 120, spread: 70, origin: { x: 1, y: 0.6 } });
+        koTimer = setTimeout(() => koStep(i + 1), 1500);
+    }, 1200);
 }
 function endKnockoutIntro() {
     clearTimeout(koTimer);
@@ -3040,6 +3048,7 @@ function endKnockoutIntro() {
     document.getElementById('ko-intro')?.remove();
     document.body.style.overflow = '';
     renderKnockoutBracket(true);
+    koBurst({ particleCount: 150, spread: 100, origin: { y: 0.4 } });
     koPlaying = false;
     window.scrollTo({ top: 0 });
 }
