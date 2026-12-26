@@ -1780,16 +1780,19 @@ function renderFixtures() {
         } else {
             let homeName = f.home === "VACANT" ? "TBD" : (f.home || 'TBD');
             let awayName = f.away === "VACANT" ? "TBD" : (f.away || 'TBD');
-            const predictionBtn = !played
-                ? `<span class="text-xs text-gray-400">vs</span>`
-                : `<div class="bg-gray-100 px-3 py-1 rounded-full font-mono font-bold text-sm">${f.homeScore || 0} - ${f.awayScore || 0}</div>`;
+            const row = (name, goals, other) => {
+                const won = played && goals > other;
+                return `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg ${won ? 'bg-green-100 text-gray-900 font-bold' : 'text-gray-600'}">
+                    <span>${name}${won ? ' 🏆' : ''}</span>
+                    <span class="font-mono font-bold text-lg">${played ? goals : '-'}</span>
+                </div>`;
+            };
             
             container.innerHTML += `
                 <div class="bg-gray-50/60 p-3 rounded-xl border border-gray-100 shadow-sm w-full fixture-card" data-fixture-id="${f.id}">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div class="flex-1 text-right ${played && f.homeScore > f.awayScore ? 'text-gray-900 font-bold' : 'text-gray-600'}">${homeName}</div>
-                        <div class="flex justify-center">${predictionBtn}</div>
-                        <div class="flex-1 text-left ${played && f.awayScore > f.homeScore ? 'text-gray-900 font-bold' : 'text-gray-600'}">${awayName}</div>
+                    <div class="flex flex-col gap-1">
+                        ${row(homeName, f.homeScore || 0, f.awayScore || 0)}
+                        ${row(awayName, f.awayScore || 0, f.homeScore || 0)}
                     </div>
                     <div class="mt-2 flex justify-center gap-1">
                         <button onclick="showMatchComment(${f.id})" class="text-[11px] bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded-full">📖</button>

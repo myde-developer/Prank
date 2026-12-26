@@ -359,3 +359,5 @@ button:active::after {
 .bubble {
     position: relative;
 }
+/* Keep hidden items hidden even if Tailwind fails to load */
+.hidden:not([class*="sm:"]):not([class*="md:"]):not([class*="lg:"]) { display: none !important; }
