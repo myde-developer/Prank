@@ -22,7 +22,7 @@
     ['swapFixture', 'editFixtureTeamName', 'openDirectFixtureEditor', 'resetTournament', 'openChangePasswordModal',
      'openPenaltyModal', 'openReplaceTeamModal', 'openSetDeadlineModal', 'relegateTeam', 'restoreTeam']
       .forEach(n => window[n] = () => showToast('Only the main admin can do that'));
-    try { renderGameweekTabs(); renderFixtures(); } catch (e) {}
+    checkAndLoadTournament();
     showToast('Signed in as ' + staff);
   };
 
