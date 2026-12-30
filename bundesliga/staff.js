@@ -57,12 +57,16 @@
     const btn = el('button', '🔔', 'position:fixed;left:16px;bottom:16px;z-index:60;width:52px;height:52px;border-radius:50%;background:#4f46e5;font-size:22px');
     const box = el('div', '', 'position:fixed;inset:10% 5%;z-index:70;background:#fff;color:#111;border:1px solid #ccc;border-radius:16px;padding:16px;overflow:auto;display:none;max-width:420px;margin:auto');
     const input = el('input', '', 'border:1px solid #ccc;border-radius:8px;padding:8px;width:65%');
-    input.placeholder = 'WhatsApp number'; input.inputMode = 'tel';
+    input.placeholder = '0803... or +218...'; input.inputMode = 'tel';
     const add = el('button', 'Add admin', 'margin-left:8px;padding:8px;font-weight:bold;color:#4f46e5');
     const close = el('button', 'Close', 'float:right');
     const people = el('div'), log = el('div');
     add.onclick = () => {
-      const n = input.value.replace(/\D/g, '').slice(-10);
+      const n = (v => { const t = v.trim(); let d = t.replace(/\D/g, '');
+  if (t.startsWith('+')) return d;
+  if (d.startsWith('00')) return d.slice(2);
+  if (d.startsWith('0')) return '234' + d.slice(1);
+  return d.length === 10 ? '234' + d : d; })(input.value);
       if (n.length < 10) return showToast('Enter the full number');
       db.ref('portal/admins/' + n).update({ added: Date.now() }); input.value = '';
     };

@@ -17,7 +17,7 @@ button,a{border:0;background:#4f46e5;color:#fff;font-weight:700;text-decoration:
 <main>
 <h2>League Admins</h2>
 <section id="s1">
-<p>Enter the same number you use on the WhatsApp league group.</p>
+<p>Enter the same number you use on the WhatsApp league group. Outside Nigeria, start with + and your country code.</p>
 <input id="num" type="tel" placeholder="e.g. 0803 123 4567">
 <button id="go">Log in</button>
 </section>
@@ -52,7 +52,11 @@ sessionStorage.removeItem('dlsStaff');
 function show(id){ ['s1','s2','s3'].forEach(s => $(s).hidden = s !== id); $('msg').textContent = ''; }
 function enter(name){ sessionStorage.setItem('dlsStaff', number); $('hi').textContent = 'Welcome ' + name + '. Pick a league.'; show('s3'); }
 $('go').onclick = async () => {
-  number = $('num').value.replace(/\D/g,'').slice(-10);
+  number = (v => { const t = v.trim(); let d = t.replace(/\D/g, '');
+  if (t.startsWith('+')) return d;
+  if (d.startsWith('00')) return d.slice(2);
+  if (d.startsWith('0')) return '234' + d.slice(1);
+  return d.length === 10 ? '234' + d : d; })($('num').value);
   if (number.length < 10) return $('msg').textContent = 'Enter your full number';
   try {
     const me = (await db.ref('portal/admins/' + number).once('value')).val();
