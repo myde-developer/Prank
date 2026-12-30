@@ -19,6 +19,7 @@
     userRole = 'staff'; isAdmin = true;
     updateRoleUI();
     ['set-deadline-btn', 'modal-penalty-btn', 'modal-replace-btn'].forEach(id => document.getElementById(id)?.remove());
+    document.querySelector('[onclick="openDirectFixtureEditor()"]')?.remove();
     ['swapFixture', 'editFixtureTeamName', 'openDirectFixtureEditor', 'resetTournament', 'openChangePasswordModal',
      'openPenaltyModal', 'openReplaceTeamModal', 'openSetDeadlineModal', 'relegateTeam', 'restoreTeam']
       .forEach(n => window[n] = () => showToast('Only the main admin can do that'));
