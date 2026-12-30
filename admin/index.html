@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>League Admins</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;font-family:system-ui,sans-serif}
+main{background:#fff;border-radius:18px;padding:24px;width:85%;max-width:340px;text-align:center}
+input,button,a{box-sizing:border-box;display:block;width:100%;padding:13px;margin-top:12px;border-radius:10px;font-size:16px}
+input{border:1px solid #cbd5e1}
+button,a{border:0;background:#4f46e5;color:#fff;font-weight:700;text-decoration:none}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h2>League Admins</h2>
+<section id="s1">
+<p>Enter the same number you use on the WhatsApp league group.</p>
+<input id="num" type="tel" placeholder="e.g. 0803 123 4567">
+<button id="go">Log in</button>
+</section>
+<section id="s2" hidden>
+<p>What name would you like to use?</p>
+<input id="name" maxlength="30" placeholder="Your name">
+<button id="save">Save</button>
+</section>
+<section id="s3" hidden>
+<p id="hi"></p>
+<a href="../premier/index.html">Premier League</a>
+<a href="../laliga/index.html">Laliga</a>
+<a href="../bundesliga/index.html">Bundesliga</a>
+</section>
+<p id="msg" style="color:#e11d48"></p>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+    apiKey: "AIzaSyBmy0tmvaYcw9KsQQRH7RLKcXC8EN6WFqY",
+    authDomain: "dls-premier-league.firebaseapp.com",
+    projectId: "dls-premier-league",
+    storageBucket: "dls-premier-league.firebasestorage.app",
+    messagingSenderId: "975087030284",
+    appId: "1:975087030284:web:7708718fffd9180c009e29"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database(), $ = id => document.getElementById(id);
+let number;
+sessionStorage.removeItem('dlsStaff');
+function show(id){ ['s1','s2','s3'].forEach(s => $(s).hidden = s !== id); $('msg').textContent = ''; }
+function enter(name){ sessionStorage.setItem('dlsStaff', number); $('hi').textContent = 'Welcome ' + name + '. Pick a league.'; show('s3'); }
+$('go').onclick = async () => {
+  number = $('num').value.replace(/\D/g,'').slice(-10);
+  if (number.length < 10) return $('msg').textContent = 'Enter your full number';
+  try {
+    const me = (await db.ref('portal/admins/' + number).once('value')).val();
+    if (!me) return $('msg').textContent = "That number isn't on the admin list";
+    me.name ? enter(me.name) : show('s2');
+  } catch (e) { $('msg').textContent = "Couldn't connect. Try again"; }
+};
+$('save').onclick = async () => {
+  const name = $('name').value.trim();
+  if (!name) return;
+  try { await db.ref('portal/admins/' + number + '/name').set(name); enter(name); }
+  catch (e) { $('msg').textContent = "Couldn't save. Try again"; }
+};
+</script>
+</body>
+</html>
