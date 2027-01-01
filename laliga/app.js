@@ -1553,7 +1553,7 @@ function renderGameweekTabs() {
     for (let r = 1; r <= totalRounds; r++) {
         const roundFixtures = fixtureArray.filter(f => f && f.round === r && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
         const allResolved = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        const isReleased = isRoundReleased(r);
+        const isReleased = isGameweekReleased(r);
         const hasDeadline = roundDeadlines[r] ? true : false;
         
         let statusHtml = allResolved ? `<span class="text-[9px] font-mono text-green-600 ml-1">✅ Completed</span>` : 

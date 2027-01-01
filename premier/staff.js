@@ -54,7 +54,7 @@
   // Refresh viewers' gameweeks when a deadline passes while the page is open
   let shown = '';
   setInterval(() => {
-    const open = [...new Set(list(latest.fixtures).map(f => f.round))].filter(r => isRoundReleased(r)).join();
+    const open = [...new Set(list(latest.fixtures).map(f => f.round))].filter(r => isGameweekReleased(r)).join();
     if (shown && open !== shown) { renderGameweekTabs(); renderFixtures(); }
     shown = open;
   }, 10000);
