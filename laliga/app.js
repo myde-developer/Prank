@@ -244,7 +244,7 @@ function autoReleaseCurrentRound() {
     
     const nextRound = highestCompletedRound + 1;
     
-    if (false) {
+    if (nextRound <= totalRounds && !releasedGameweeks[nextRound]) {
         releasedGameweeks[nextRound] = true;
         saveToStorage();
         showToast(`📢 Gameweek ${nextRound} automatically released!`);
@@ -289,10 +289,7 @@ function lockGameweek(roundNumber) {
 
 function isGameweekReleased(roundNumber) {
     if (isAdmin) return true;
-    // Admins see every gameweek; viewers see the next one once the previous deadline passes
-    return userRole === 'admin' || userRole === 'staff' || roundNumber === 1
-        || releasedGameweeks[roundNumber] === true
-        || (!!roundDeadlines[roundNumber - 1] && Date.now() >= roundDeadlines[roundNumber - 1]);
+    return releasedGameweeks[roundNumber] === true;
 }
 
 // ==================== DEADLINE TIMER ====================
@@ -321,7 +318,15 @@ function updateTimerDisplay() {
 }
 
 function autoResolveRoundIfNeeded(roundNumber) {
-    // Auto filling is switched off: deadlines only control which gameweek viewers see
+    const deadline = roundDeadlines[roundNumber];
+    if (!deadline) return;
+    if (Date.now() < deadline) return;
+    // Check if round already fully resolved
+    const roundFixtures = fixtures.filter(f => f.round === roundNumber && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
+    const allResolved = roundFixtures.every(f => f.played || f.cancelled);
+    if (allResolved) return;
+    // Auto-resolve
+    autoResolveRound(roundNumber);
 }
 
 function autoResolveRound(roundNumber) {
@@ -1553,7 +1558,7 @@ function renderGameweekTabs() {
     for (let r = 1; r <= totalRounds; r++) {
         const roundFixtures = fixtureArray.filter(f => f && f.round === r && !teams[f.home]?.relegated && !teams[f.away]?.relegated);
         const allResolved = roundFixtures.length > 0 && roundFixtures.every(f => f.played || f.cancelled);
-        const isReleased = isGameweekReleased(r);
+        const isReleased = releasedGameweeks[r] === true;
         const hasDeadline = roundDeadlines[r] ? true : false;
         
         let statusHtml = allResolved ? `<span class="text-[9px] font-mono text-green-600 ml-1">✅ Completed</span>` : 
@@ -1580,9 +1585,9 @@ function renderGameweekTabs() {
             integrityBtnHtml = `<button onclick="event.stopPropagation(); checkRoundIntegrity(${r})" class="ml-1 text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full hover:bg-blue-200" title="Check round integrity">🔍</button>`;
             
             if (isReleased) {
-                releaseBtnHtml = '';
+                releaseBtnHtml = `<button onclick="event.stopPropagation(); lockGameweek(${r})" class="ml-1 text-[9px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full hover:bg-orange-200" title="Lock this gameweek">🔒 Lock</button>`;
             } else {
-                releaseBtnHtml = '';
+                releaseBtnHtml = `<button onclick="event.stopPropagation(); releaseNextRound()" class="ml-1 text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full hover:bg-emerald-200" title="Release this gameweek">📢 Release</button>`;
             }
             
             // Deadline button

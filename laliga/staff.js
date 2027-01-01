@@ -11,10 +11,8 @@
       sessionStorage.removeItem('dlsStaff');
       await originalInit();
       if (userRole === 'admin') bossPanel();
-      else if (timerBar()) timerBar().style.display = 'none';
       return;
     }
-    if (timerBar()) timerBar().style.display = 'none';
     const me = (await db.ref('portal/admins/' + number).once('value')).val();
     if (!me) { sessionStorage.removeItem('dlsStaff'); return originalInit(); }
     staff = me.name || number;
@@ -48,16 +46,6 @@
     });
     changes.forEach(action => db.ref('portal/log').push({ by: staff, league: CURRENT_LEAGUE, action, time: Date.now() }));
   };
-
-  const timerBar = () => document.getElementById('round-timer-countdown')?.parentElement.parentElement;
-
-  // Refresh viewers' gameweeks when a deadline passes while the page is open
-  let shown = '';
-  setInterval(() => {
-    const open = [...new Set(list(latest.fixtures).map(f => f.round))].filter(r => isGameweekReleased(r)).join();
-    if (shown && open !== shown) { renderGameweekTabs(); renderFixtures(); }
-    shown = open;
-  }, 10000);
 
   function el(tag, text, css) {
     const e = document.createElement(tag);
